@@ -1,12 +1,13 @@
-export type ScorePlan={wakeTarget:string;wakeGrace:number;choreTarget:number;habitTarget:number;choreIds:string[];habitIds:string[]};
+export type ScorePlan={wakeTarget:string;wakeGrace:number;choreTarget:number;habitTarget:number;choreIds:string[];habitIds:string[];bonusVersion?:1;morningBonus?:boolean};
 export type GameDay={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;energy?:number|null;water?:number|null;steps?:number|null;checks?:Record<string,boolean>;tasks?:{done:boolean}[];note?:string;calories?:number|null;weight?:number|null;scorePlan?:ScorePlan};
-export type ScorePrefs={wakeTarget?:string;wakeGrace?:number;choreTarget?:number;habitTarget?:number;habits?:{id:string;kind:"habit"|"chore"}[]};
+export type ScorePrefs={wakeTarget?:string;wakeGrace?:number;choreTarget?:number;habitTarget?:number;morningBonus?:boolean;habits?:{id:string;kind:"habit"|"chore"}[]};
 export {palette,validTheme,type Theme} from "./themes";
 const clampInt=(n:unknown,fallback:number,max:number)=>typeof n==="number"&&Number.isFinite(n)?Math.round(Math.max(0,Math.min(n,max))):fallback;
 const minutes=(v?:string)=>v&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?+v.slice(0,2)*60 + +v.slice(3,5):null;
 export function showClock(t:string){const m=minutes(t);return m==null?"Not set":(Math.floor(m/60)%12||12)+":"+String(m%60).padStart(2,"0")+" "+(m>=720?"PM":"AM")}
 export function makePlan(p:ScorePrefs={}):ScorePlan{
  return {
+  bonusVersion:1,morningBonus:p.morningBonus!==false,
   wakeTarget:p.wakeTarget===""?"":minutes(p.wakeTarget)!=null?p.wakeTarget!:"07:30",
   wakeGrace:clampInt(p.wakeGrace,15,120),
   choreTarget:clampInt(p.choreTarget,3,20),
@@ -53,6 +54,24 @@ export function scoreDay(d:GameDay={},fallback:ScorePlan=makePlan(),closed=false
 }
 export function xpForDay(d?:GameDay,plan?:ScorePlan){return scoreDay(d||{},plan).earned}
 export const MONTHLY_CHECKIN_XP=200;
+export const EARLY_START_XP=25;
+export const ROUTINE_COMBO_XP=20;
+// Optional bonuses do not alter the base daily grade or subtract XP.
+// The wake bonus is a narrow arrival window, not a reward for waking ever earlier.
+export function bonusProgress(d:GameDay={},fallback:ScorePlan=makePlan()){
+ const p=d.scorePlan||fallback;
+ const wake=minutes(d.wake);
+ const enabled=p.bonusVersion===1&&p.morningBonus!==false&&minutes(p.wakeTarget)!=null;
+ const enoughSleep=typeof d.sleep==="number"&&Number.isFinite(d.sleep)&&d.sleep>=7&&d.sleep<=24;
+ const inWindow=wake!=null&&wake>=300&&wake<=330;
+ const early=enabled&&inWindow&&enoughSleep?EARLY_START_XP:0;
+ const qs=quests(d,p);
+ const comboEnabled=p.bonusVersion===1&&p.choreTarget>0&&p.habitTarget>0;
+ const comboIds=["chores","habits","reflect"];
+ const comboCount=comboIds.filter(id=>qs.some(q=>q.id===id&&q.status==="met")).length;
+ const combo=comboEnabled&&comboCount===3?ROUTINE_COMBO_XP:0;
+ return {early,combo,total:early+combo,enabled,comboEnabled,comboCount,enoughSleep,inWindow};
+}
 // A fixed monthly entry bonus only. It is independent of the measured
 // weight or the direction of change, and can be earned once per month.
 export function monthlyBonus(date:string,d?:GameDay){
@@ -66,7 +85,7 @@ export function seasonStart(date:string){
  return datePlus(date,-((weekday+6)%7));
 }
 export function seasonXPForDay(date:string,d?:GameDay,plan?:ScorePlan){
- return xpForDay(d,plan)+monthlyBonus(date,d);
+ return xpForDay(d,plan)+monthlyBonus(date,d)+bonusProgress(d,plan).total;
 }
 export function levelProgress(xp:number){
  let level=1,base=0;
@@ -76,20 +95,20 @@ export function levelProgress(xp:number){
 }
 export function gameStats(days:Record<string,GameDay>,today:string,plan:ScorePlan=makePlan()){
  const past=Object.entries(days).filter(([k])=>k<=today);
- const daily=past.map(([date,d])=>({date,...scoreDay(d,plan,date<today),bonus:monthlyBonus(date,d)}));
+ const daily=past.map(([date,d])=>({date,...scoreDay(d,plan,date<today),bonus:monthlyBonus(date,d),extra:bonusProgress(d,plan).total}));
  const start=seasonStart(today),end=datePlus(start,6),nextReset=datePlus(start,7);
  const weekDays=Array.from({length:7},(_,i)=>datePlus(start,i));
- const seasons=new Map<string,{start:string;xp:number;bonus:number;activeDays:number;fullDays:number}>();
+ const seasons=new Map<string,{start:string;xp:number;bonus:number;extra:number;activeDays:number;fullDays:number}>();
  for(const d of daily){
   if(!d.recorded&&!d.bonus)continue;
-  const k=seasonStart(d.date),s=seasons.get(k)||{start:k,xp:0,bonus:0,activeDays:0,fullDays:0};
-  s.xp+=d.earned+d.bonus;s.bonus+=d.bonus;if(d.recorded)s.activeDays++;if(d.recorded&&d.earned===d.possible)s.fullDays++;
+  const k=seasonStart(d.date),s=seasons.get(k)||{start:k,xp:0,bonus:0,extra:0,activeDays:0,fullDays:0};
+  s.xp+=d.earned+d.bonus+d.extra;s.bonus+=d.bonus;s.extra+=d.extra;if(d.recorded)s.activeDays++;if(d.recorded&&d.earned===d.possible)s.fullDays++;
   seasons.set(k,s);
  }
- const current=seasons.get(start)||{start,xp:0,bonus:0,activeDays:0,fullDays:0};
+ const current=seasons.get(start)||{start,xp:0,bonus:0,extra:0,activeDays:0,fullDays:0};
  const history=[...seasons.values()].filter(s=>s.start<start).sort((a,b)=>b.start.localeCompare(a.start)).map(s=>({...s,...levelProgress(s.xp),end:datePlus(s.start,6)}));
  const xp=current.xp,progress=levelProgress(xp);
- const lifetimeXP=daily.reduce((a,s)=>a+s.earned+s.bonus,0);
+ const lifetimeXP=daily.reduce((a,s)=>a+s.earned+s.bonus+s.extra,0);
  const allActiveDays=daily.filter(s=>s.recorded).length;
  const allFullDays=daily.filter(s=>s.recorded&&s.earned===s.possible).length;
  const reflections=past.filter(([,d])=>!!d.note?.trim()).length;
@@ -99,7 +118,7 @@ export function gameStats(days:Record<string,GameDay>,today:string,plan:ScorePla
  const firstMonths=daily.filter(d=>d.bonus>0).length;
  const ranks=["Rookie","Local","Regular","Operator","Crew Lead","Executive","High Roller","Top Dog"];
  const bestLevel=Math.max(progress.level,...history.map(h=>h.level));
- return {xp,...progress,lifetimeXP,start,end,nextReset,weekDays,history,bestLevel,bonus:current.bonus,activeDays:current.activeDays,fullDays:current.fullDays,ontimeDays,rank:ranks[Math.min(ranks.length-1,Math.floor((progress.level-1)/2))],
+ return {xp,...progress,lifetimeXP,start,end,nextReset,weekDays,history,bestLevel,bonus:current.bonus,extra:current.extra,activeDays:current.activeDays,fullDays:current.fullDays,ontimeDays,rank:ranks[Math.min(ranks.length-1,Math.floor((progress.level-1)/2))],
   badges:[
    {id:"first",name:"First step",detail:"Earn your first XP",earned:lifetimeXP>0,icon:"spark"},
    {id:"week",name:"Week builder",detail:"Record goal progress on 7 days",earned:allActiveDays>=7,icon:"calendar"},

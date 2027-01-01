@@ -35,3 +35,8 @@ GitHub Pages cannot request native HealthKit permissions. In Daybook Settings �
 ## Street reputation
 
 The optional game mode now includes a 12-title street reputation ladder. Earn one rep for each completed chore target, habit target and reflection, and one extra rep when the deterministic daily side job is completed (maximum four rep per day). Completing the three weekly operation missions grants five rep once per week. Rep is calculated from saved records; weekly XP and levels still reset every Monday. Earned cosmetics are retained when equipped or earned during normal diary updates, and can be changed freely in Career → Reputation ladder. There are no purchases, randomized rewards, streak penalties, or rewards based on calories, weight, sleep, or exercise volume. The arena counts distinct days of routine work and reflection, not workout intensity.
+
+
+## Control center and bonus XP
+
+Today now uses a combined level / Rep / daily-score header, a quick morning check-in, and separate Missions and Daily Log views. Score breakdown can be expanded. The optional 5:30 bonus is 25 XP for a wake time in the 5:00–5:30 AM window plus at least seven logged hours of sleep; waking earlier earns no additional bonus, and missing it does not deduct points. Turn it off in Goals. The normal configurable wake target retains its regular 30/15/0 XP values. A routine combo grants 20 XP for meeting the chore target, habit target, and reflection on the same day. Bonuses are separate from the base daily grade and calculated once per date; old scoring plans on past entries are preserved. Both bonuses reset with active weekly XP each Monday. No bonus depends on weight or food intake.
