@@ -1,16 +1,16 @@
 "use client";
 import React,{useState,useEffect,useRef,useMemo} from "react";
 import {buildForecast,plusMonths,plusDays} from "./forecast";
-import {quests,xpForDay,gameStats,validTheme,type Theme} from "./game";
+import {scoreDay,xpForDay,gameStats,makePlan,validTheme,type Theme,type ScorePlan} from "./game";
 import { CalendarDays, ChevronLeft, ChevronRight, Sun, Moon, Dumbbell, Footprints, Droplets, Smile, Scale, Utensils, Check, Plus, X, Settings, LayoutDashboard, ChartNoAxesColumnIncreasing, Target, ClipboardList, NotebookPen, Download, LockKeyhole, RefreshCw, CircleCheck, Trash2, Sparkles, Zap, Trophy, Palette, Gamepad2, BookOpen, House, Flame, ShieldCheck, Star } from "lucide-react";
 
 type Task={id:string;text:string;done:boolean};
 type Habit={id:string;text:string;kind:"habit"|"chore"};
-type Day={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;steps?:number|null;water?:number|null;energy?:number|null;calories?:number|null;weight?:number|null;checks?:Record<string,boolean>;tasks?:Task[];note?:string};
-type Prefs={name:string;habits:Habit[];wakeTarget?:string;movementTarget:number;weightGoal?:number|null;showWeight:boolean;showCalories:boolean;theme:Theme;gameMode:boolean};
+type Day={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;steps?:number|null;water?:number|null;energy?:number|null;calories?:number|null;weight?:number|null;checks?:Record<string,boolean>;tasks?:Task[];note?:string;scorePlan?:ScorePlan};
+type Prefs={name:string;habits:Habit[];wakeTarget?:string;movementTarget:number;weightGoal?:number|null;showWeight:boolean;showCalories:boolean;theme:Theme;gameMode:boolean;scoringVersion:number;wakeGrace:number;choreTarget:number;habitTarget:number};
 type Tab="today"|"history"|"forecast"|"goals"|"settings"|"game";
 type Field="wake"|"sleep"|"movement"|"steps"|"water"|"energy"|"calories"|"weight"|"note";
-const initial:Prefs={name:"",habits:[{id:"bed",text:"Make the bed",kind:"chore"},{id:"tidy",text:"Tidy up a space",kind:"chore"},{id:"dishes",text:"Dishes / kitchen reset",kind:"chore"},{id:"read",text:"Read or learn something",kind:"habit"},{id:"family",text:"Intentional family time",kind:"habit"}],wakeTarget:"",movementTarget:0,weightGoal:null,showWeight:true,showCalories:true,theme:"ocean",gameMode:true};
+const initial:Prefs={name:"",habits:[{id:"bed",text:"Make the bed",kind:"chore"},{id:"tidy",text:"Tidy up a space",kind:"chore"},{id:"dishes",text:"Dishes / kitchen reset",kind:"chore"},{id:"read",text:"Read or learn something",kind:"habit"},{id:"family",text:"Intentional family time",kind:"habit"}],wakeTarget:"07:30",movementTarget:0,weightGoal:null,showWeight:true,showCalories:true,theme:"ocean",gameMode:true,scoringVersion:2,wakeGrace:15,choreTarget:3,habitTarget:2};
 const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 const fromKey=(k:string)=>new Date(k+"T12:00:00");
 const addDays=(k:string,n:number)=>{const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)};
@@ -19,10 +19,10 @@ const todayKey=()=>dateKey(new Date());
 const fmt=(n:number|null|undefined)=>n==null?"—":n.toLocaleString("en-US",{maximumFractionDigits:1});
 const clock=(t?:string)=>{if(!t)return "—";const [h,m]=t.split(":").map(Number);return (h%12||12)+":"+String(m).padStart(2,"0")+" "+(h>=12?"PM":"AM")};
 const id=()=>crypto.randomUUID();
-const logged=(d?:Day)=>!!d&&Object.entries(d).some(([k,v])=>k==="checks"?Object.values(v as object).some(Boolean):k==="tasks"?(v as Task[]).length>0:v!==null&&v!==undefined&&v!=="");
+const logged=(d?:Day)=>!!d&&Object.entries(d).some(([k,v])=>k==="scorePlan"?false:k==="checks"?Object.values(v as object).some(Boolean):k==="tasks"?(v as Task[]).length>0:v!==null&&v!==undefined&&v!=="");
 const navItems=[{id:"today",name:"Today",icon:LayoutDashboard},{id:"history",name:"History",icon:ChartNoAxesColumnIncreasing},{id:"forecast",name:"Forecast",icon:Scale},{id:"goals",name:"Goals",icon:Target},{id:"game",name:"Game",icon:Gamepad2},{id:"settings",name:"Settings",icon:Settings}] as const;
 const themes:[Theme,string,string,string][]=[["ocean","Ocean","#255fc8","#a9c9ff"],["midnight","Midnight","#171d36","#9277fa"],["royal","Royal","#7544c9","#d6c2ff"],["forest","Forest","#16634e","#a3dcc1"],["sunset","Sunset","#b54c21","#ffd0a1"],["crimson","Crimson","#a92e54","#fac4d6"]];
-const badgeIcons:Record<string,React.ElementType>={spark:Sparkles,calendar:CalendarDays,check:ShieldCheck,home:House,book:BookOpen,moon:Moon,flame:Flame,trophy:Trophy};
+const badgeIcons:Record<string,React.ElementType>={spark:Sparkles,calendar:CalendarDays,check:ShieldCheck,home:House,book:BookOpen,moon:Moon,flame:Flame,trophy:Trophy,sun:Sun};
 const moodLabels=["","Drained","Low","Okay","Good","Great"];
 const emojis=["😴","😕","😐","🙂","😄"];
 
@@ -69,8 +69,12 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
     if(!r.ok) throw new Error("Couldn't load your diary. Try again.");
     data=await r.json() as {days?:Record<string,Day>;settings?:Prefs|null};
    }
-   dayRef.current=data.days||{};setDays(dayRef.current);
-   prefRef.current={...initial,...(data.settings||{}),theme:validTheme(data.settings?.theme),gameMode:data.settings?.gameMode!==false};setPrefs(prefRef.current);setPrefDraft(prefRef.current);setWeightInput(String(dayRef.current[todayKey().slice(0,7)+"-01"]?.weight??""));setTargetInput(String(prefRef.current.weightGoal??""));
+   const old=data.settings;
+   prefRef.current={...initial,...(old||{}),wakeTarget:old?.scoringVersion===2?old.wakeTarget:old?.wakeTarget||initial.wakeTarget,scoringVersion:2,theme:validTheme(old?.theme),gameMode:old?.gameMode!==false};
+   const migratedPlan=makePlan(prefRef.current);
+   dayRef.current=Object.fromEntries(Object.entries(data.days||{}).map(([k,d])=>[k,{...d,scorePlan:d.scorePlan||migratedPlan}]));
+   if(storageMode==="local"&&old?.scoringVersion!==2)localStorage.setItem("daybook-v2",JSON.stringify({days:dayRef.current,settings:prefRef.current}));
+   setDays(dayRef.current);setPrefs(prefRef.current);setPrefDraft(prefRef.current);setWeightInput(String(dayRef.current[todayKey().slice(0,7)+"-01"]?.weight??""));setTargetInput(String(prefRef.current.weightGoal??""));
    setStatus("All changes saved");setLoaded(true);loadedOnce.current=true;
   }catch(e){setError(e instanceof Error?e.message:"Couldn't load your diary.");setStatus("Unable to connect");}
  }
@@ -96,16 +100,23 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
  function updateDate(date:string,change:Partial<Day>){
   if(!loaded)return;
   const before=dayRef.current[date];
-  const next={...before,...change};
-  const gained=xpForDay(next)-xpForDay(before);
-  if(prefRef.current.gameMode&&gained>0){setToast("+"+gained+" XP · Quest completed!");if(toastTimer.current)clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(""),3300);}
+  const plan=before?.scorePlan||makePlan(prefRef.current);
+  const next={...before,...change,scorePlan:plan};
+  const gained=xpForDay(next,plan)-xpForDay(before,plan);
+  if(prefRef.current.gameMode&&gained>0){setToast("+"+gained+" XP · Goal progress!");if(toastTimer.current)clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(""),3300);}
   dayRef.current={...dayRef.current,[date]:next};setDays(dayRef.current);
   send(date,{type:"day",date,data:next});
  }
  function updateDay(change:Partial<Day>){updateDate(selected,change);}
  function savePrefs(next:Prefs){
   if(!loaded)return;
-  prefRef.current=next;setPrefs(next);setPrefDraft(next);setTargetInput(String(next.weightGoal??""));send("settings",{type:"settings",data:next});
+  const oldPlan=makePlan(prefRef.current),newPlan=makePlan(next);
+  prefRef.current=next;setPrefs(next);setPrefDraft(next);setTargetInput(String(next.weightGoal??""));
+  if(JSON.stringify(oldPlan)!==JSON.stringify(newPlan)&&dayRef.current[today]){
+   const current={...dayRef.current[today],scorePlan:newPlan};dayRef.current={...dayRef.current,[today]:current};setDays(dayRef.current);
+   send(today,{type:"day",date:today,data:current});
+  }
+  send("settings",{type:"settings",data:next});
  }
  function navigate(next:Tab){setTab(next);setPrefDraft(prefRef.current);if(typeof window!=="undefined")window.scrollTo({top:0,behavior:"smooth"})}
  const day=days[selected]||{};
@@ -113,9 +124,11 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
  const checkCount=prefs.habits.filter(h=>day.checks?.[h.id]).length+tasks.filter(t=>t.done).length;
  const totalTasks=prefs.habits.length+tasks.length;
  const completion=totalTasks?Math.round(checkCount/totalTasks*100):0;
- const dailyQuests=quests(day);
- const currentXP=xpForDay(day);
- const game=useMemo(()=>gameStats(days,today),[days,today]);
+ const scoringPlan=useMemo(()=>makePlan(prefs),[prefs]);
+ const dailyScore=scoreDay(day,scoringPlan,selected<today);
+ const dailyQuests=dailyScore.quests;
+ const currentXP=dailyScore.earned;
+ const game=useMemo(()=>gameStats(days,today,scoringPlan),[days,today,scoringPlan]);
  const distinctDays=Object.keys(days).filter(k=>logged(days[k])).sort();
  const week=Array.from({length:7},(_,i)=>addDays(today,i-6));
  const activityCount=week.filter(k=>(days[k]?.minutes||0)>0).length;
@@ -158,9 +171,9 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
    if(raw.version!==1||!raw.days||typeof raw.days!=="object"||Array.isArray(raw.days))throw new Error("Choose a Daybook JSON backup.");
    if(!window.confirm("Import this backup? Entries on matching dates and preferences will be replaced."))return;
    const nextDays={...dayRef.current,...Object.fromEntries(Object.entries(raw.days).filter(([key,value])=>/^\d{4}-\d{2}-\d{2}$/.test(key)&&value&&typeof value==="object"&&!Array.isArray(value)))};
-   const nextSettings={...initial,...(raw.settings||{}),theme:validTheme(raw.settings?.theme),gameMode:raw.settings?.gameMode!==false};
+   const nextSettings={...initial,...(raw.settings||{}),wakeTarget:raw.settings?.scoringVersion===2?raw.settings.wakeTarget:raw.settings?.wakeTarget||initial.wakeTarget,scoringVersion:2,theme:validTheme(raw.settings?.theme),gameMode:raw.settings?.gameMode!==false};
    if(!Array.isArray(nextSettings.habits)||!nextSettings.habits.every((h:Habit)=>typeof h.id==="string"&&typeof h.text==="string"&&(h.kind==="habit"||h.kind==="chore")))throw new Error("Invalid backup preferences.");
-   localStorage.setItem("daybook-v2",JSON.stringify({days:nextDays,settings:nextSettings}));await load();
+   const importedPlan=makePlan(nextSettings);const migrated=Object.fromEntries(Object.entries(nextDays).map(([k,d])=>[k,{...(d as Day),scorePlan:(d as Day).scorePlan||importedPlan}]));localStorage.setItem("daybook-v2",JSON.stringify({days:migrated,settings:nextSettings}));await load();
   }catch(e){setError(e instanceof Error?e.message:"Unable to import backup.")}
  }
  const metricInfo:Record<Field,{label:string;icon:React.ElementType;className:string;value:string;unit:string;help:string;max?:number;step?:string}>={
@@ -181,9 +194,8 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
  function questAction(qid:string){
   if(qid==="morning")open("wake");
   else if(qid==="move")open("movement");
-  else if(qid==="energy")open("energy");
   else if(qid==="reflect")open("note");
-  else document.getElementById("chores-section")?.scrollIntoView({behavior:"smooth",block:"center"});
+  else document.getElementById(qid==="habits"?"habits-section":"chores-section")?.scrollIntoView({behavior:"smooth",block:"center"});
  }
 
  const title=tab==="today"?(selected===today?"Today":selected===addDays(today,-1)?"Yesterday":dateText(selected,{month:"long",day:"numeric"})):tab==="history"?"Your history":tab==="forecast"?"Weight forecast":tab==="goals"?"Your goals":tab==="game"?"Your adventure":"Settings";
@@ -201,7 +213,13 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
    {tab==="today"?<div className="date-nav"><button aria-label="Previous day" onClick={()=>setSelected(addDays(selected,-1))}><ChevronLeft size={20}/></button><div className="date-input"><CalendarDays size={18}/><input aria-label="Select date" type="date" value={selected} max={today} onChange={e=>e.target.value&&setSelected(e.target.value)}/></div><button aria-label="Next day" disabled={selected>=today} onClick={()=>setSelected(addDays(selected,1))}><ChevronRight size={20}/></button>{selected!==today&&<button className="today-button" onClick={()=>setSelected(today)}>Today</button>}</div>:tab==="history"?<div className="toggle-group">{([7,30] as const).map(n=><button key={n} className={range===n?"active":""} onClick={()=>setRange(n)}>{n} days</button>)}</div>:null}</div>
    {tab==="today"&&<>
     <section className="hero"><div className="hero-content"><div className="hero-label"><Sparkles size={17}/> DAILY ROUTINE</div><h2>{checkCount===0?"A fresh start.":checkCount===totalTasks&&totalTasks?"Routine complete!":"Building momentum."}</h2><p>{totalTasks?checkCount+" of "+totalTasks+" tasks and habits completed":"Add habits or chores to build your routine."}</p><div className="hero-week">{week.map(k=><button title={dateText(k,{weekday:"long",month:"short",day:"numeric"})} aria-label={k} onClick={()=>setSelected(k)} key={k} className={(selected===k?"chosen ":"")+(logged(days[k])?"has-log":"")}><span>{dateText(k,{weekday:"short"}).slice(0,1)}</span><b>{logged(days[k])?<Check size={15}/>:fromKey(k).getDate()}</b></button>)}</div></div><div className="progress-wrap"><div className="progress-ring" style={{"--progress":completion+"%"} as React.CSSProperties}><div><strong>{completion}%</strong><span>routine done</span></div></div><span className="hero-caption">{checkCount} completed · {totalTasks-checkCount} remaining</span></div></section>
-    {prefs.gameMode&&<section className="quest-board"><div className="quest-top"><div className="quest-level"><div className="level-badge"><Zap size={25}/><b>{game.level}</b></div><div><span className="game-eyebrow">LEVEL {game.level} · {game.rank.toUpperCase()}</span><h2>Daily quests</h2></div></div><button className="text-action" onClick={()=>navigate("game")}>Player stats</button></div><div className="xp-track"><div style={{width:game.levelXP/game.nextXP*100+"%"}}/></div><div className="xp-caption"><span>{game.levelXP} / {game.nextXP} XP to next level</span><b>{currentXP} / 100 XP today</b></div><div className="quest-list">{dailyQuests.map(q=><button type="button" key={q.id} disabled={!loaded||q.done} className={"quest-row "+(q.done?"quest-done":"")} onClick={()=>questAction(q.id)}><span className="quest-check">{q.done?<Check size={18} strokeWidth={3}/>:<Star size={17}/>}</span><span><b>{q.title}</b><small>{q.description}</small></span><span className="quest-xp">{q.done?"Earned":"+"+q.xp+" XP"}</span></button>)}</div></section>}
+    {prefs.gameMode&&<section className="quest-board performance-board">
+      <div className="quest-top"><div className="quest-level"><div className="level-badge"><Zap size={25}/><b>{game.level}</b></div><div><span className="game-eyebrow">LEVEL {game.level} · {game.rank.toUpperCase()}</span><h2>Daily performance</h2></div></div><button className="text-action" onClick={()=>navigate("goals")}>Adjust targets</button></div>
+      <div className="score-strip"><div className="score-big"><span>{selected===today?"TODAY'S SCORE":"DAILY SCORE"}</span><strong>{dailyScore.percent}<small>%</small></strong></div><div className="score-grade"><span>GRADE</span><strong className={"grade-"+dailyScore.grade}>{dailyScore.recorded?dailyScore.grade:"—"}</strong></div><div className="score-details"><span><b>{currentXP}</b> / {dailyScore.possible} XP earned</span><span><b>{dailyScore.lost}</b> points missed</span><span><b>{dailyScore.pending}</b> points still open</span></div></div>
+      <div className="xp-track"><div style={{width:game.levelXP/game.nextXP*100+"%"}}/></div><div className="xp-caption"><span>{game.levelXP} / {game.nextXP} XP toward Level {game.level+1}</span><button className="text-action" onClick={()=>navigate("game")}>Player stats</button></div>
+      <div className="quest-list">{dailyQuests.map(q=><button type="button" key={q.id} disabled={!loaded||q.status==="off"} className={"quest-row quest-"+q.status} onClick={()=>questAction(q.id)}><span className="quest-check">{q.status==="met"?<Check size={18} strokeWidth={3}/>:q.status==="missed"?<X size={18}/>:<Star size={17}/>}</span><span className="quest-copy"><b>{q.title}</b><small>{q.description}</small><span className="quest-result">{q.result}</span></span><span className="quest-score"><b>{q.earned}/{q.xp}</b><small>{q.status==="off"?"Off":q.status==="met"?"Met":q.status==="partial"?"Partial":q.status==="missed"?"Missed":"Pending"}</small></span></button>)}</div>
+      <p className="game-rule">Points reflect your selected goals. Missing a target lowers your day score, not your previous days' XP. Food intake and weight stay unscored.</p>
+    </section>}
     {prefs.showWeight&&<button className="monthly-callout" onClick={()=>navigate("forecast")}><span className="monthly-mark"><Scale size={23}/></span><span><b>{monthlyWeight!=null?"Monthly check-in recorded":"Monthly weight check-in"}</b><small>{monthlyWeight!=null?"Next check-in: "+dateText(nextCheck,{month:"long",day:"numeric"}):"Enter your first-of-month weight and view projections"}</small></span><span className="monthly-link">{monthlyWeight!=null?"View forecast":"Check in"}</span></button>}
     <div className="dashboard-grid"><div className="primary-column">
      <section><div className="section-heading"><h2>Daily check-in</h2><span>Tap a card to log</span></div><div className="metrics-grid"><Metric field="wake"/><Metric field="sleep"/><Metric field="movement"/><Metric field="steps"/><Metric field="water"/><Metric field="energy"/>{prefs.showWeight&&<Metric field="weight"/>}{prefs.showCalories&&<Metric field="calories"/>}</div></section>
@@ -211,14 +229,14 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
       {choreHabits.map(h=><CheckRow key={h.id} h={h}/>)}{tasks.map(t=><div className="task-row" key={t.id}><button className={"check-row "+(t.done?"checked":"")} onClick={()=>updateDay({tasks:(dayRef.current[selected]?.tasks||[]).map(a=>a.id===t.id?{...a,done:!a.done}:a)})} aria-pressed={t.done}><span className="check-box">{t.done&&<Check size={17} strokeWidth={3}/>}</span><span>{t.text}</span></button><button className="icon-button" aria-label={"Remove "+t.text} onClick={()=>updateDay({tasks:(dayRef.current[selected]?.tasks||[]).filter(a=>a.id!==t.id)})}><X size={17}/></button></div>)}
       <form className="add-form" onSubmit={addTask}><input value={taskText} maxLength={160} onChange={e=>setTaskText(e.target.value)} placeholder="Add a chore for this day" aria-label="New chore"/><button className="add-button" aria-label="Add chore" disabled={!loaded||!taskText.trim()}><Plus size={20}/></button></form>
      </section>
-     <section className="panel"><div className="section-heading"><h2><CircleCheck size={21}/> Habits</h2><button className="text-action" onClick={()=>navigate("settings")}>Manage</button></div>{normalHabits.map(h=><CheckRow key={h.id} h={h}/>)}{normalHabits.length===0&&<p className="muted">Add your own habits in settings.</p>}</section>
+     <section className="panel" id="habits-section"><div className="section-heading"><h2><CircleCheck size={21}/> Habits</h2><button className="text-action" onClick={()=>navigate("settings")}>Manage</button></div>{normalHabits.map(h=><CheckRow key={h.id} h={h}/>)}{normalHabits.length===0&&<p className="muted">Add your own habits in settings.</p>}</section>
      <section className="panel mini-goals"><div className="section-heading"><h2><Target size={21}/> Weekly goals</h2><button className="text-action" onClick={()=>navigate("goals")}>View</button></div><div className="goal-row"><span>Movement days</span><b>{activityCount}{prefs.movementTarget?" / "+prefs.movementTarget:" days"}</b></div><div className="bar-track"><div style={{width:Math.min(100,activityCount/(prefs.movementTarget||7)*100)+"%"}}/></div><div className="goal-row"><span>Wake-up goal</span><b>{prefs.wakeTarget?clock(prefs.wakeTarget):"Not set"}</b></div>{prefs.showWeight&&<div className="goal-row"><span>Weight goal</span><b>{prefs.weightGoal?fmt(prefs.weightGoal)+" lb":"Not set"}</b></div>}</section>
     </div></div>
    </>}
    {tab==="history"&&<>
      <div className="summary-grid"><div className="panel stat"><span>Days logged</span><strong>{timePeriod.filter(k=>logged(days[k])).length}<small> / {range}</small></strong></div><div className="panel stat"><span>Movement days</span><strong>{timePeriod.filter(k=>(days[k]?.minutes||0)>0).length}</strong></div><div className="panel stat"><span>Sleep average</span><strong>{(()=>{const vals=timePeriod.map(k=>days[k]?.sleep).filter((x):x is number=>x!=null);return vals.length?fmt(vals.reduce((a,b)=>a+b,0)/vals.length):"—"})()}<small> hrs</small></strong></div></div>
      <section className="panel trend-panel"><div className="section-heading"><h2>Daily routines</h2><span>Completed tasks per day</span></div><div className="chart-bars">{timePeriod.map(k=>{const d=days[k];const amount=prefs.habits.filter(h=>d?.checks?.[h.id]).length+(d?.tasks?.filter(t=>t.done).length||0);const max=prefs.habits.length+(d?.tasks?.length||0);return <button title={dateText(k,{month:"short",day:"numeric"})+": "+amount+" completed"} key={k} className="chart-col" onClick={()=>{setSelected(k);navigate("today")}}><div className="chart-track"><div style={{height:max?Math.max(amount?5:0,amount/max*100)+"%":"0%"}}/></div><span>{range===7?dateText(k,{weekday:"short"}):fromKey(k).getDate()%5===0?fromKey(k).getDate():""}</span></button>})}</div></section>
-     <section className="panel history-panel"><div className="section-heading"><h2>Daily entries</h2><span>{range} days</span></div><div className="history-list">{[...timePeriod].reverse().map(k=>{const d=days[k]||{};return <button key={k} className="history-row" onClick={()=>{setSelected(k);navigate("today")}}><div className="history-date"><b>{dateText(k,{weekday:"short",month:"short",day:"numeric"})}</b><small>{logged(d)?"Logged":"No entry"}</small></div><div className="history-metrics"><span><Sun size={16}/>{clock(d.wake)}</span><span><Dumbbell size={16}/>{d.movement==="Rest day"?"Rest":d.minutes==null?"—":d.minutes+"m"}</span>{prefs.showWeight&&<span><Scale size={16}/>{d.weight==null?"—":fmt(d.weight)+" lb"}</span>}{prefs.showCalories&&<span><Utensils size={16}/>{d.calories==null?"—":fmt(d.calories)+" kcal"}</span>}</div><ChevronRight size={18}/></button>})}</div></section>
+     <section className="panel history-panel"><div className="section-heading"><h2>Daily entries</h2><span>{range} days</span></div><div className="history-list">{[...timePeriod].reverse().map(k=>{const d=days[k]||{};return <button key={k} className="history-row" onClick={()=>{setSelected(k);navigate("today")}}><div className="history-date"><b>{dateText(k,{weekday:"short",month:"short",day:"numeric"})}</b><small>{scoreDay(d,scoringPlan,k<today).recorded?scoreDay(d,scoringPlan,k<today).percent+"% · "+scoreDay(d,scoringPlan,k<today).grade:logged(d)?"Logged":"No entry"}</small></div><div className="history-metrics"><span><Sun size={16}/>{clock(d.wake)}</span><span><Dumbbell size={16}/>{d.movement==="Rest day"?"Rest":d.minutes==null?"—":d.minutes+"m"}</span>{prefs.showWeight&&<span><Scale size={16}/>{d.weight==null?"—":fmt(d.weight)+" lb"}</span>}{prefs.showCalories&&<span><Utensils size={16}/>{d.calories==null?"—":fmt(d.calories)+" kcal"}</span>}</div><ChevronRight size={18}/></button>})}</div></section>
    </>}
    {tab==="forecast"&&<>
     {!prefs.showWeight?<section className="panel"><h2>Weight tracking is turned off</h2><p className="muted">You can enable it in Settings whenever you choose.</p><button className="primary" onClick={()=>navigate("settings")}>Settings</button></section>:<>
@@ -234,15 +252,15 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
     </>}
    </>}
    {tab==="goals"&&<>
-    <div className="goal-grid"><section className="panel goal-card"><div className="metric-icon mint"><Dumbbell size={23}/></div><h2>Weekly movement</h2><div className="big-value">{activityCount}<small>{prefs.movementTarget?" / "+prefs.movementTarget:" days"}</small></div><p className="muted">{activityMinutes} minutes logged in the past 7 days</p><div className="bar-track"><div style={{width:Math.min(100,activityCount/(prefs.movementTarget||7)*100)+"%"}}/></div></section><section className="panel goal-card"><div className="metric-icon sun"><Sun size={23}/></div><h2>Wake-up routine</h2><div className="big-value">{prefs.wakeTarget?clock(prefs.wakeTarget):"Not set"}</div><p className="muted">{week.filter(k=>days[k]?.wake&&prefs.wakeTarget&&days[k].wake!<=prefs.wakeTarget).length} days meeting your goal in the past week</p></section></div>
+    <div className="goal-grid"><section className="panel goal-card"><div className="metric-icon mint"><Dumbbell size={23}/></div><h2>Weekly movement</h2><div className="big-value">{activityCount}<small>{prefs.movementTarget?" / "+prefs.movementTarget:" days"}</small></div><p className="muted">{activityMinutes} minutes logged in the past 7 days</p><div className="bar-track"><div style={{width:Math.min(100,activityCount/(prefs.movementTarget||7)*100)+"%"}}/></div></section><section className="panel goal-card"><div className="metric-icon sun"><Sun size={23}/></div><h2>Wake-up routine</h2><div className="big-value">{prefs.wakeTarget?clock(prefs.wakeTarget):"Not set"}</div><p className="muted">{week.filter(k=>scoreDay(days[k],scoringPlan,k<today).quests.some(q=>q.id==="morning"&&q.status==="met")).length} days meeting your goal in the past week</p></section></div>
     {prefs.showWeight&&<section className="panel weight-panel"><div className="section-heading"><h2><Scale size={22}/> Monthly weight</h2><button className="text-action" onClick={()=>navigate("forecast")}>Open forecast</button></div><div className="weight-values"><div><span>Most recent check-in</span><strong>{fmt(latestWeight)} <small>lb</small></strong></div><div><span>Your goal</span><strong>{fmt(prefs.weightGoal)} <small>lb</small></strong></div><div><span>Next check-in</span><strong>{dateText(nextCheck,{month:"short",day:"numeric"})}</strong></div></div><p className="muted">Check in on the first of each month. Your recorded daily habits and monthly measurements inform a descriptive trend.</p></section>}
-    <section className="panel settings-panel"><div className="section-heading"><h2>Customize goals</h2></div><form onSubmit={e=>{e.preventDefault();savePrefs(prefDraft)}}><div className="form-grid"><label>Target wake-up time<input type="time" value={prefDraft.wakeTarget||""} onChange={e=>setPrefDraft({...prefDraft,wakeTarget:e.target.value})}/></label><label>Movement days per week<select value={prefDraft.movementTarget} onChange={e=>setPrefDraft({...prefDraft,movementTarget:Number(e.target.value)})}><option value={0}>No goal</option>{[1,2,3,4,5,6,7].map(n=><option key={n}>{n}</option>)}</select></label>{prefs.showWeight&&<label>Personal weight goal (lb)<input type="number" min="1" max="1500" step="0.1" placeholder="Optional" value={prefDraft.weightGoal??""} onChange={e=>setPrefDraft({...prefDraft,weightGoal:e.target.value===""?null:Number(e.target.value)})}/></label>}</div><p className="muted">Choose goals that work for you. Weight tracking is optional; no calorie or weight-loss targets are automatically recommended.</p><button className="primary" disabled={!loaded}>Save goals</button></form></section>
+    <section className="panel settings-panel"><div className="section-heading"><h2>Customize goals</h2></div><form onSubmit={e=>{e.preventDefault();savePrefs(prefDraft)}}><div className="form-grid"><label>Target wake-up time<input type="time" value={prefDraft.wakeTarget||""} onChange={e=>setPrefDraft({...prefDraft,wakeTarget:e.target.value})}/></label><label>Wake-up grace period<select value={prefDraft.wakeGrace} onChange={e=>setPrefDraft({...prefDraft,wakeGrace:Number(e.target.value)})}>{[0,5,10,15,30,45,60].map(n=><option key={n} value={n}>{n===0?"None":n+" minutes (half XP)"}</option>)}</select></label><label>Daily chore target<select value={prefDraft.choreTarget} onChange={e=>setPrefDraft({...prefDraft,choreTarget:Number(e.target.value)})}>{Array.from({length:21},(_,n)=><option key={n} value={n}>{n===0?"Not scored":n}</option>)}</select></label><label>Daily habit target<select value={prefDraft.habitTarget} onChange={e=>setPrefDraft({...prefDraft,habitTarget:Number(e.target.value)})}>{Array.from({length:21},(_,n)=><option key={n} value={n}>{n===0?"Not scored":n}</option>)}</select></label><label>Movement days per week<select value={prefDraft.movementTarget} onChange={e=>setPrefDraft({...prefDraft,movementTarget:Number(e.target.value)})}><option value={0}>No goal</option>{[1,2,3,4,5,6,7].map(n=><option key={n}>{n}</option>)}</select></label>{prefs.showWeight&&<label>Personal weight goal (lb)<input type="number" min="1" max="1500" step="0.1" placeholder="Optional" value={prefDraft.weightGoal??""} onChange={e=>setPrefDraft({...prefDraft,weightGoal:e.target.value===""?null:Number(e.target.value)})}/></label>}</div><p className="muted">Wake-up, chores and habits determine performance XP. Set targets that fit your schedule. Changes affect today and future entries; saved historical targets stay intact.</p><button className="primary" disabled={!loaded}>Save goals</button></form></section>
    </>}
    {tab==="game"&&<>
     <section className="player-card"><div className="player-head"><div className="player-avatar"><Gamepad2 size={38}/></div><div><span className="game-eyebrow">{game.rank.toUpperCase()}</span><h2>{prefs.name||"Player"} · Level {game.level}</h2><p>{game.xp.toLocaleString()} lifetime XP earned</p></div></div><div className="xp-track"><div style={{width:game.levelXP/game.nextXP*100+"%"}}/></div><div className="xp-caption"><span>{game.levelXP}/{game.nextXP} XP toward Level {game.level+1}</span><span>{game.nextXP-game.levelXP} XP remaining</span></div></section>
     <div className="summary-grid game-stats"><div className="panel stat"><span>Quest days</span><strong>{game.activeDays}</strong></div><div className="panel stat"><span>Full quest days</span><strong>{game.fullDays}</strong></div><div className="panel stat"><span>Achievements</span><strong>{game.badges.filter(b=>b.earned).length}<small> / {game.badges.length}</small></strong></div></div>
     <section className="panel achievements"><div className="section-heading"><h2><Trophy size={22}/> Achievements</h2></div><div className="achievement-grid">{game.badges.map(b=>{const Icon=badgeIcons[b.icon];return <div className={"achievement "+(b.earned?"earned":"locked")} key={b.id}><div className="achievement-medal">{b.earned?<Icon size={28}/>:<LockKeyhole size={21}/>}</div><b>{b.name}</b><span>{b.detail}</span><small>{b.earned?"Unlocked":"Locked"}</small></div>})}</div></section>
-    <section className="panel weekly-xp"><div className="section-heading"><h2><Zap size={20}/> This week's XP</h2><span>{week.reduce((n,k)=>n+xpForDay(days[k]),0)} XP</span></div><div className="weekly-quest-grid">{week.map(k=><div className="week-xp-day" key={k}><span>{dateText(k,{weekday:"short"})}</span><div className="week-xp-track"><div style={{height:xpForDay(days[k])+"%"}}/></div><b>{xpForDay(days[k])}</b></div>)}</div><p className="muted">XP celebrates logging and routines. Rest days count just like movement days; missed days never reset your level.</p></section>
+    <section className="panel weekly-xp"><div className="section-heading"><h2><Zap size={20}/> This week's XP</h2><span>{week.reduce((n,k)=>n+xpForDay(days[k],scoringPlan),0)} XP</span></div><div className="weekly-quest-grid">{week.map(k=><div className="week-xp-day" key={k}><span>{dateText(k,{weekday:"short"})}</span><div className="week-xp-track"><div style={{height:xpForDay(days[k],scoringPlan)+"%"}}/></div><b>{xpForDay(days[k],scoringPlan)}</b></div>)}</div><p className="muted">XP reflects your daily targets, recorded activity or rest, and reflections. Level requirements increase as you progress.</p></section>
    </>}
    {tab==="settings"&&<>
     <section className="panel settings-panel theme-panel"><div className="section-heading"><h2><Palette size={21}/> Color theme</h2></div><div className="theme-grid">{themes.map(([key,name,primary,accent])=><button className={"theme-choice "+(prefs.theme===key?"theme-selected":"")} key={key} type="button" aria-pressed={prefs.theme===key} onClick={()=>savePrefs({...prefDraft,theme:key})}><span className="theme-preview" style={{background:primary}}><i style={{background:accent}}/><i/><i/></span><span><b>{name}</b>{prefs.theme===key&&<Check size={17}/>}</span></button>)}</div></section>

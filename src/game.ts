@@ -1,41 +1,86 @@
-export type GameDay={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;energy?:number|null;water?:number|null;steps?:number|null;checks?:Record<string,boolean>;tasks?:{done:boolean}[];note?:string;calories?:number|null;weight?:number|null};
-export const levelSize=250;
+export type ScorePlan={wakeTarget:string;wakeGrace:number;choreTarget:number;habitTarget:number;choreIds:string[];habitIds:string[]};
+export type GameDay={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;energy?:number|null;water?:number|null;steps?:number|null;checks?:Record<string,boolean>;tasks?:{done:boolean}[];note?:string;calories?:number|null;weight?:number|null;scorePlan?:ScorePlan};
+export type ScorePrefs={wakeTarget?:string;wakeGrace?:number;choreTarget?:number;habitTarget?:number;habits?:{id:string;kind:"habit"|"chore"}[]};
 export const palette=["ocean","midnight","royal","forest","sunset","crimson"] as const;
 export type Theme=typeof palette[number];
 export function validTheme(value:unknown):Theme{return palette.includes(value as Theme)?value as Theme:"ocean";}
-export function quests(d:GameDay={}){
- const done=Object.values(d.checks||{}).some(Boolean)||(d.tasks||[]).some(t=>t.done);
+const clampInt=(n:unknown,fallback:number,max:number)=>typeof n==="number"&&Number.isFinite(n)?Math.round(Math.max(0,Math.min(n,max))):fallback;
+const minutes=(v?:string)=>v&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?+v.slice(0,2)*60 + +v.slice(3,5):null;
+export function showClock(t:string){const m=minutes(t);return m==null?"Not set":(Math.floor(m/60)%12||12)+":"+String(m%60).padStart(2,"0")+" "+(m>=720?"PM":"AM")}
+export function makePlan(p:ScorePrefs={}):ScorePlan{
+ return {
+  wakeTarget:p.wakeTarget===""?"":minutes(p.wakeTarget)!=null?p.wakeTarget!:"07:30",
+  wakeGrace:clampInt(p.wakeGrace,15,120),
+  choreTarget:clampInt(p.choreTarget,3,20),
+  habitTarget:clampInt(p.habitTarget,2,20),
+  choreIds:(p.habits||[]).filter(h=>h.kind==="chore").map(h=>h.id),
+  habitIds:(p.habits||[]).filter(h=>h.kind==="habit").map(h=>h.id)
+ };
+}
+type QuestStatus="met"|"partial"|"missed"|"pending"|"off";
+export type Quest={id:string;title:string;description:string;result:string;xp:number;earned:number;status:QuestStatus};
+export function quests(d:GameDay={},fallback:ScorePlan=makePlan(),closed=false):Quest[]{
+ const p=d.scorePlan||fallback;
+ const wake=minutes(d.wake),target=minutes(p.wakeTarget);
+ const wakeEarned=target==null||wake==null?0:wake<=target?30:wake<=target+p.wakeGrace?15:0;
+ const count=(ids:string[])=>ids.reduce((n,id)=>n+(d.checks?.[id]?1:0),0);
+ const chores=count(p.choreIds)+(d.tasks||[]).filter(t=>t.done).length;
+ const habits=count(p.habitIds);
+ function countQuest(id:string,title:string,n:number,target:number,xp:number):Quest{
+  const earned=target>0?Math.round(xp*Math.min(n,target)/target):0;
+  const status:QuestStatus=target===0?"off":n>=target?"met":n>0?"partial":closed?"missed":"pending";
+  return {id,title,description:target>0?"Complete "+target+" "+(id==="chores"?"chores":"habits"):"Goal turned off",result:target>0?n+" / "+target+" completed":"Not scored",xp:target>0?xp:0,earned,status};
+ }
+ const movement=!!d.movement&&(d.movement==="Rest day"||d.minutes!=null);
+ const reflect=!!d.note?.trim();
  return [
- {id:"morning",title:"Morning launch",description:"Log wake-up time or sleep",xp:20,done:!!d.wake||d.sleep!=null},
- {id:"move",title:"Body check-in",description:"Log movement or a rest day",xp:20,done:!!d.movement&&(d.movement==="Rest day"||d.minutes!=null)},
- {id:"routine",title:"Home base",description:"Check off a chore or habit",xp:25,done},
- {id:"energy",title:"Check your battery",description:"Log how you feel",xp:15,done:d.energy!=null&&d.energy>=1&&d.energy<=5},
- {id:"reflect",title:"Daily save",description:"Write a reflection",xp:20,done:!!d.note?.trim()}
+ {id:"morning",title:"On-time start",description:target==null?"No wake-up target":"Wake by "+showClock(p.wakeTarget),result:target==null?"Not scored":wake===null?"Not logged":showClock(d.wake!)+(wakeEarned===30?" · On time":wakeEarned===15?" · Grace window":" · Late"),xp:target==null?0:30,earned:wakeEarned,status:target==null?"off":wake==null?(closed?"missed":"pending"):wakeEarned===30?"met":wakeEarned===15?"partial":"missed"},
+ countQuest("chores","Chore challenge",chores,p.choreTarget,30),
+ countQuest("habits","Habit challenge",habits,p.habitTarget,20),
+ {id:"move",title:"Activity plan",description:"Record activity or a rest day",result:movement?(d.movement==="Rest day"?"Rest day recorded":"Activity recorded"):"Not logged",xp:10,earned:movement?10:0,status:movement?"met":closed?"missed":"pending"},
+ {id:"reflect",title:"Daily reflection",description:"Write an end-of-day note",result:reflect?"Reflection saved":"Not logged",xp:10,earned:reflect?10:0,status:reflect?"met":closed?"missed":"pending"}
  ];
 }
-// Each quest can award XP just once per date. Weight, calories, amount of
-// exercise, food restriction, and hitting numeric health targets award no XP.
-export function xpForDay(d?:GameDay){return quests(d).reduce((sum,q)=>sum+(q.done?q.xp:0),0)}
-export function gameStats(days:Record<string,GameDay>,today:string){
- const past=Object.entries(days).filter(([k])=>k<=today);
- const daily=past.map(([,d])=>xpForDay(d));
- const xp=daily.reduce((a,b)=>a+b,0),level=1+Math.floor(xp/levelSize);
- const activeDays=daily.filter(n=>n>0).length;
- const fullDays=daily.filter(n=>n===100).length;
+// Performance XP is constrained to routine goals. Calorie intake, weight,
+// eating less, activity duration, and exercise volume never affect XP.
+export function scoreDay(d:GameDay={},fallback:ScorePlan=makePlan(),closed=false){
+ const list=quests(d,fallback,closed),earned=list.reduce((a,q)=>a+q.earned,0),possible=list.reduce((a,q)=>a+q.xp,0);
+ const pending=list.filter(q=>q.status==="pending"||(!closed&&q.status==="partial"&&q.id!=="morning")).reduce((a,q)=>a+q.xp-q.earned,0);
+ const lost=Math.max(0,possible-earned-pending);
+ const percent=possible?Math.round(100*earned/possible):0;
+ // "No entry" is distinct from a recorded, unmet goal. Food and weight-only logs are neutral.
+ const recorded=!!d.wake||!!d.movement||Object.values(d.checks||{}).some(Boolean)||(d.tasks||[]).some(t=>t.done)||!!d.note?.trim();
+ const grade=percent>=90?"A":percent>=80?"B":percent>=70?"C":percent>=60?"D":"E";
+ return {quests:list,earned,possible,pending,lost,percent,grade,recorded,completed:list.filter(q=>q.status==="met").length,active:list.filter(q=>q.status!=="off").length};
+}
+export function xpForDay(d?:GameDay,plan?:ScorePlan){return scoreDay(d||{},plan).earned}
+export function levelProgress(xp:number){
+ let level=1,base=0;
+ // Level 2 needs 100 XP; every subsequent level needs another 100 XP more.
+ while(xp>=base+100*level){base+=100*level;level++;}
+ return {level,levelXP:xp-base,nextXP:100*level};
+}
+export function gameStats(days:Record<string,GameDay>,today:string,plan:ScorePlan=makePlan()){
+ const past=Object.entries(days).filter(([k])=>k<=today), daily=past.map(([date,d])=>scoreDay(d,plan,date<today));
+ const xp=daily.reduce((a,s)=>a+s.earned,0),progress=levelProgress(xp);
+ const activeDays=daily.filter(s=>s.recorded).length;
+ const fullDays=daily.filter(s=>s.recorded&&s.earned===s.possible).length;
  const reflections=past.filter(([,d])=>!!d.note?.trim()).length;
- const routineDays=past.filter(([,d])=>quests(d).find(q=>q.id==="routine")?.done).length;
+ const routineDays=daily.filter(s=>s.quests.some(q=>(q.id==="chores"||q.id==="habits")&&q.status==="met")).length;
+ const ontimeDays=daily.filter(s=>s.quests.some(q=>q.id==="morning"&&q.status==="met")).length;
  const restDays=past.filter(([,d])=>d.movement==="Rest day").length;
  const ranks=["Rookie","Explorer","Pathfinder","Builder","Adventurer","Champion","Master","Legend"];
- return {xp,level,levelXP:xp%levelSize,nextXP:levelSize,activeDays,fullDays,rank:ranks[Math.min(ranks.length-1,Math.floor((level-1)/3))],
+ return {xp,...progress,activeDays,fullDays,ontimeDays,rank:ranks[Math.min(ranks.length-1,Math.floor((progress.level-1)/2))],
   badges:[
-   {id:"first",name:"First step",detail:"Complete your first quest",earned:xp>0,icon:"spark"},
-   {id:"week",name:"Week builder",detail:"Log on 7 days, not necessarily consecutive",earned:activeDays>=7,icon:"calendar"},
-   {id:"full",name:"Quest complete",detail:"Complete all daily quests once",earned:fullDays>=1,icon:"check"},
-   {id:"routine",name:"Home hero",detail:"Complete a chore or habit on 10 days",earned:routineDays>=10,icon:"home"},
+   {id:"first",name:"First step",detail:"Earn your first XP",earned:xp>0,icon:"spark"},
+   {id:"week",name:"Week builder",detail:"Record goal progress on 7 days",earned:activeDays>=7,icon:"calendar"},
+   {id:"full",name:"Perfect score",detail:"Meet every active daily goal once",earned:fullDays>=1,icon:"check"},
+   {id:"routine",name:"Home hero",detail:"Meet a chore or habit target on 10 days",earned:routineDays>=10,icon:"home"},
    {id:"reflect",name:"Story keeper",detail:"Write 5 daily reflections",earned:reflections>=5,icon:"book"},
-   {id:"rest",name:"Recharge",detail:"Log a rest day",earned:restDays>=1,icon:"moon"},
-   {id:"month",name:"Momentum",detail:"Log on 30 days",earned:activeDays>=30,icon:"flame"},
-   {id:"level",name:"Level 5",detail:"Reach Level 5",earned:level>=5,icon:"trophy"}
+   {id:"rest",name:"Recharge",detail:"Record a rest day",earned:restDays>=1,icon:"moon"},
+   {id:"ontime",name:"Early bird",detail:"Meet your wake-up target on 5 days",earned:ontimeDays>=5,icon:"sun"},
+   {id:"month",name:"Momentum",detail:"Record goal progress on 30 days",earned:activeDays>=30,icon:"flame"},
+   {id:"level",name:"Level 5",detail:"Reach Level 5",earned:progress.level>=5,icon:"trophy"}
   ]
  };
 }
