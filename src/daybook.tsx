@@ -3,14 +3,15 @@ import React,{useState,useEffect,useRef,useMemo} from "react";
 import {buildForecast,plusMonths,plusDays} from "./forecast";
 import {scoreDay,xpForDay,gameStats,makePlan,validTheme,monthlyBonus,seasonXPForDay,MONTHLY_CHECKIN_XP,bonusProgress,EARLY_START_XP,ROUTINE_COMBO_XP,type Theme,type ScorePlan} from "./game";
 import {taskLibrary,extraDefaults,addDefaultTasks,type LibraryTask} from "./tasks";
+import {priorityList,carryPriorities,priorityChange,priorityManualCheck,PRIORITY_LIMIT} from "./priorities";
 import {themes,darkThemes} from "./themes";
 import {parseHealthFile,type HealthPreview} from "./health-import";
 import {campaignDay,campaignStats,rivals,BOSS_REWARD,type Reward} from "./campaign";
-import { CalendarDays, ChevronLeft, ChevronRight, Sun, Moon, Dumbbell, Footprints, Droplets, Smile, Scale, Utensils, Check, Plus, X, Settings, LayoutDashboard, ChartNoAxesColumnIncreasing, Target, ClipboardList, NotebookPen, Download, LockKeyhole, RefreshCw, CircleCheck, Trash2, Sparkles, Zap, Trophy, Palette, Gamepad2, BookOpen, House, Flame, ShieldCheck, Star, HeartPulse, ArrowRight, ChevronDown, Upload, Medal, CheckCircle2, Crown, Compass, Flag, Swords, BriefcaseBusiness } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Sun, Moon, Dumbbell, Footprints, Droplets, Smile, Scale, Utensils, Check, Plus, X, Settings, LayoutDashboard, ChartNoAxesColumnIncreasing, Target, ClipboardList, NotebookPen, Download, LockKeyhole, RefreshCw, CircleCheck, Trash2, Sparkles, Zap, Trophy, Palette, Gamepad2, BookOpen, House, Flame, ShieldCheck, Star, HeartPulse, ArrowRight, ChevronDown, Upload, Medal, CheckCircle2, Crown, Compass, Flag, Swords, BriefcaseBusiness, Pencil, ArrowUpRight } from "lucide-react";
 
 type Task={id:string;text:string;done:boolean};
 type Habit={id:string;text:string;kind:"habit"|"chore"};
-type Day={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;steps?:number|null;water?:number|null;energy?:number|null;calories?:number|null;weight?:number|null;checks?:Record<string,boolean>;tasks?:Task[];note?:string;scorePlan?:ScorePlan};
+type Day={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;steps?:number|null;water?:number|null;energy?:number|null;calories?:number|null;weight?:number|null;checks?:Record<string,boolean>;tasks?:Task[];note?:string;scorePlan?:ScorePlan;priorities?:Task[];priorityAutoChecks?:Record<string,boolean>};
 type Prefs={name:string;habits:Habit[];wakeTarget?:string;movementTarget:number;weightGoal?:number|null;showWeight:boolean;showCalories:boolean;theme:Theme;gameMode:boolean;scoringVersion:number;wakeGrace:number;choreTarget:number;habitTarget:number;taskLibraryVersion:number;equippedReward?:string;rewardUnlocks?:string[];morningBonus?:boolean;bonusRulesVersion?:number};
 type Tab="today"|"history"|"forecast"|"goals"|"settings"|"game";
 type Field="wake"|"sleep"|"movement"|"steps"|"water"|"energy"|"calories"|"weight"|"note";
@@ -23,7 +24,7 @@ const todayKey=()=>dateKey(new Date());
 const fmt=(n:number|null|undefined)=>n==null?"—":n.toLocaleString("en-US",{maximumFractionDigits:1});
 const clock=(t?:string)=>{if(!t)return "—";const [h,m]=t.split(":").map(Number);return (h%12||12)+":"+String(m).padStart(2,"0")+" "+(h>=12?"PM":"AM")};
 const id=()=>crypto.randomUUID();
-const logged=(d?:Day)=>!!d&&Object.entries(d).some(([k,v])=>k==="scorePlan"?false:k==="checks"?Object.values(v as object).some(Boolean):k==="tasks"?(v as Task[]).length>0:v!==null&&v!==undefined&&v!=="");
+const logged=(d?:Day)=>!!d&&Object.entries(d).some(([k,v])=>k==="scorePlan"||k==="priorityAutoChecks"?false:k==="priorities"?priorityList(d).length>0:k==="checks"?Object.values(v as object).some(Boolean):k==="tasks"?(v as Task[]).length>0:v!==null&&v!==undefined&&v!=="");
 const navItems=[{id:"today",name:"Today",icon:LayoutDashboard},{id:"history",name:"History",icon:ChartNoAxesColumnIncreasing},{id:"forecast",name:"Forecast",icon:Scale},{id:"goals",name:"Goals",icon:Target},{id:"game",name:"Career",icon:Gamepad2},{id:"settings",name:"Settings",icon:Settings}] as const;
 const badgeIcons:Record<string,React.ElementType>={spark:Sparkles,calendar:CalendarDays,check:ShieldCheck,home:House,book:BookOpen,moon:Moon,flame:Flame,trophy:Trophy,sun:Sun};
 const moodLabels=["","Drained","Low","Okay","Good","Great"];
@@ -42,6 +43,9 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
  const [draft,setDraft]=useState("");
  const [movement,setMovement]=useState("Walk");
  const [taskText,setTaskText]=useState("");
+ const [priorityText,setPriorityText]=useState("");
+ const [editingPriority,setEditingPriority]=useState<string|null>(null);
+ const priorityInput=useRef<HTMLInputElement>(null);
  const [habitText,setHabitText]=useState("");
  const [libraryCategory,setLibraryCategory]=useState<LibraryTask["category"]>("Home");
  const [habitKind,setHabitKind]=useState<"habit"|"chore">("habit");
@@ -95,6 +99,7 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
    setStatus("All changes saved");setLoaded(true);loadedOnce.current=true;
   }catch(e){setError(e instanceof Error?e.message:"Couldn't load your diary.");setStatus("Unable to connect");}
  }
+ useEffect(()=>{setPriorityText("");setEditingPriority(null)},[selected]);
  useEffect(()=>{setToday(todayKey());setSelected(todayKey());load();const timer=setInterval(()=>setToday(todayKey()),60000);return()=>clearInterval(timer)},[]);
  useEffect(()=>{const t=themes.find(v=>v[0]===prefs.theme);document.querySelector("meta[name=theme-color]")?.setAttribute("content",t?.[2]||"#255fc8")},[prefs.theme]);
  useEffect(()=>{if(!modal)return;const close=(e:KeyboardEvent)=>{if(e.key==="Escape")setModal(null)};window.addEventListener("keydown",close);return()=>window.removeEventListener("keydown",close)},[modal]);
@@ -153,6 +158,10 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
  function navigate(next:Tab){setShowCompleted(true);setTab(next);setPrefDraft(prefRef.current);if(typeof window!=="undefined")window.scrollTo({top:0,behavior:"smooth"})}
  const day=days[selected]||{};
  const tasks=day.tasks||[];
+ const priorities=priorityList(day);
+ const priorityDone=priorities.filter(p=>p.done).length;
+ const priorityWeek=Array.from({length:7},(_,i)=>addDays(today,i-6)).reduce((n,k)=>n+priorityList(days[k]).filter(t=>t.done).length,0);
+ const canCarry=priorities.length<PRIORITY_LIMIT&&priorityList(days[addDays(selected,-1)]).some(p=>!p.done&&!priorities.some(t=>t.text.trim().toLowerCase()===p.text.trim().toLowerCase()));
  const checkCount=prefs.habits.filter(h=>day.checks?.[h.id]).length+tasks.filter(t=>t.done).length;
  const totalTasks=prefs.habits.length+tasks.length;
  const completion=totalTasks?Math.round(checkCount/totalTasks*100):0;
@@ -205,7 +214,23 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
   else updateDay({[modal]:draft===""?null:Number(draft)});
   setModal(null);
  }
- function toggle(h:Habit){updateDay({checks:{...dayRef.current[selected]?.checks,[h.id]:!dayRef.current[selected]?.checks?.[h.id]}})}
+ function toggle(h:Habit){updateDay(priorityManualCheck(dayRef.current[selected]||{},h.id))}
+ function updatePriorities(next:Task[]){
+  updateDay(priorityChange(dayRef.current[selected]||{},next,prefRef.current.habits.filter(h=>h.kind==="habit").map(h=>h.id)));
+ }
+ function savePriority(e:React.FormEvent){
+  e.preventDefault();
+  const text=priorityText.trim(),current=priorityList(dayRef.current[selected]);if(!text||!loaded)return;
+  if(current.some(p=>p.id!==editingPriority&&p.text.trim().toLowerCase()===text.toLowerCase()))return;
+  if(editingPriority)updatePriorities(current.map(p=>p.id===editingPriority?{...p,text}:p));
+  else if(current.length<PRIORITY_LIMIT)updatePriorities([...current,{id:id(),text,done:false}]);else return;
+  setPriorityText("");setEditingPriority(null);
+ }
+ function editPriority(p:Task){setPriorityText(p.text);setEditingPriority(p.id);priorityInput.current?.focus()}
+ function togglePriority(p:Task){updatePriorities(priorityList(dayRef.current[selected]).map(t=>t.id===p.id?{...t,done:!t.done}:t))}
+ function removePriority(p:Task){updatePriorities(priorityList(dayRef.current[selected]).filter(t=>t.id!==p.id));if(editingPriority===p.id){setEditingPriority(null);setPriorityText("")}}
+ function copyPriorities(){updatePriorities(carryPriorities(priorityList(dayRef.current[selected]),priorityList(dayRef.current[addDays(selected,-1)]),id))}
+
  function addTask(e:React.FormEvent){e.preventDefault();if(taskText.trim()){updateDay({tasks:[...(dayRef.current[selected]?.tasks||[]),{id:id(),text:taskText.trim(),done:false}]});setTaskText("")}}
  function addFromLibrary(t:LibraryTask){if(!prefRef.current.habits.some(h=>h.id===t.id)){const {id,text,kind}=t;savePrefs({...prefRef.current,habits:[...prefRef.current.habits,{id,text,kind}]});}}
  function addHabit(e:React.FormEvent){e.preventDefault();if(habitText.trim()){savePrefs({...prefRef.current,habits:[...prefRef.current.habits,{id:id(),text:habitText.trim(),kind:habitKind}]});setHabitText("");}}
@@ -283,12 +308,21 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
    <div className="heading"><div><div className="eyebrow">{tab==="today"?dateText(selected,{weekday:"long",month:"long",day:"numeric",year:"numeric"}):"PERSONAL TRACKER"}</div><h1>{title}<span className="title-accent">.</span></h1></div>
    {tab==="today"?<div className="date-nav"><button aria-label="Previous day" onClick={()=>setSelected(addDays(selected,-1))}><ChevronLeft size={20}/></button><div className="date-input"><CalendarDays size={18}/><input aria-label="Select date" type="date" value={selected} max={today} onChange={e=>e.target.value&&setSelected(e.target.value)}/></div><button aria-label="Next day" disabled={selected>=today} onClick={()=>setSelected(addDays(selected,1))}><ChevronRight size={20}/></button>{selected!==today&&<button className="today-button" onClick={()=>setSelected(today)}>Today</button>}</div>:tab==="history"?<div className="toggle-group">{([7,30] as const).map(n=><button key={n} className={range===n?"active":""} onClick={()=>setRange(n)}>{n} days</button>)}</div>:null}</div>
    {tab==="today"&&<>
-    <section className="today-hud">
+    <div className="today-switch" role="group" aria-label="Today view"><button aria-pressed={todayMode==="missions"} className={todayMode==="missions"?"active":""} onClick={()=>setTodayMode("missions")}><ClipboardList size={19}/> {prefs.gameMode?"Missions":"Tasks"} <small>{checkCount}/{totalTasks}</small></button><button aria-pressed={todayMode==="log"} className={todayMode==="log"?"active":""} onClick={()=>setTodayMode("log")}><HeartPulse size={19}/> Daily Log</button></div>
+    {todayMode==="missions"&&<section className={"panel priority-panel "+(priorities.length>0&&priorityDone===priorities.length?"priority-cleared":"")} aria-label="Top priorities">
+      <div className="priority-heading"><span className="priority-icon"><Target size={23}/></span><div><h2>{selected===today?"Today's top 3":"Top priorities"}</h2><p>{priorities.length===0?"Choose up to three things that would make this day count.":priorityDone===priorities.length?"All planned priorities complete.":priorityDone+" of "+priorities.length+" priorities complete"}</p></div><strong className="priority-count">{priorityDone}<small>/{priorities.length||PRIORITY_LIMIT}</small></strong></div>
+      <div className="priority-track" aria-hidden="true">{Array.from({length:PRIORITY_LIMIT},(_,i)=><i key={i} className={i<priorityDone?"done":i<priorities.length?"planned":""}/>)}</div>
+      {priorities.length>0&&<div className="priority-list">{priorities.map(p=><div className={"priority-row "+(p.done?"priority-done":"")} key={p.id}><button className="priority-check" aria-pressed={p.done} onClick={()=>togglePriority(p)} disabled={!loaded}><span className="check-box">{p.done&&<Check size={17} strokeWidth={3}/>}</span><span>{p.text}</span></button><button className="priority-edit" aria-label={"Edit "+p.text} onClick={()=>editPriority(p)} disabled={!loaded}><Pencil size={16}/></button><button className="priority-edit" aria-label={"Remove "+p.text} onClick={()=>removePriority(p)} disabled={!loaded}><X size={18}/></button></div>)}</div>}
+      {(priorities.length<PRIORITY_LIMIT||editingPriority)&&<form className="priority-form" onSubmit={savePriority}><input ref={priorityInput} aria-label={editingPriority?"Edit priority":"New priority"} value={priorityText} maxLength={160} onChange={e=>setPriorityText(e.target.value)} placeholder={editingPriority?"Edit priority":"e.g. Finish project, call the plumber…"} disabled={!loaded}/><button className="primary" disabled={!loaded||!priorityText.trim()||priorities.some(p=>p.id!==editingPriority&&p.text.trim().toLowerCase()===priorityText.trim().toLowerCase())}>{editingPriority?<Check size={17}/>:<Plus size={17}/>} {editingPriority?"Save":"Add"}</button>{editingPriority&&<button type="button" className="priority-edit" aria-label="Cancel editing" onClick={()=>{setPriorityText("");setEditingPriority(null)}}><X size={18}/></button>}</form>}
+      {canCarry&&<button className="priority-carry text-action" onClick={copyPriorities} disabled={!loaded}><RefreshCw size={15}/> Carry over unfinished from previous day</button>}
+      <div className="priority-footer"><span><CheckCircle2 size={15}/> {priorityWeek} priorities done in the past 7 days</span>{prefs.gameMode&&priorities.length>0&&priorityDone===priorities.length&&<b><Sparkles size={16}/> Priority clear</b>}</div>
+    </section>}
+    {todayMode==="missions"&&prefs.gameMode&&<section className="today-hud">
       <div className="hud-header"><div className="hud-badge" style={{"--reward-color":equipped.color} as React.CSSProperties}>{prefs.gameMode?equipped.symbol:<CalendarDays size={30}/>}</div><div className="hud-identity"><small>{prefs.gameMode?game.rank.toUpperCase()+" · LEVEL "+game.level:"DAILY ROUTINE"}</small><h2>{prefs.gameMode?equipped.name:selected===today?"Your day":dateText(selected,{month:"long",day:"numeric"})}</h2><p>{prefs.gameMode?campaign.next?"Next: "+campaign.next.name:"Top of the city":checkCount+" of "+totalTasks+" tasks done"}</p></div>{prefs.gameMode&&<button className="hud-career" onClick={()=>navigate("game")} aria-label="Open career"><ArrowRight size={21}/></button>}</div>
       {prefs.gameMode?<><div className="hud-stats"><div><small>Daily score</small><strong>{dailyScore.recorded?dailyScore.percent+"%":"—"}</strong><span>{dailyScore.recorded?"Grade "+dailyScore.grade:"Not scored"}</span></div><div><small>Daily XP</small><strong>{currentXP+bonuses.total}</strong><span>{bonuses.total?"+"+bonuses.total+" bonus":"Base + bonuses"}</span></div><div><small>Lifetime rep</small><strong>{campaign.stars}</strong><span>+{campaign.weekStars} this week</span></div></div><div className="hud-tracks"><div><span>Level {game.level+1}<b>{game.levelXP}/{game.nextXP} XP</b></span><div className="hud-track"><i style={{width:game.levelXP/game.nextXP*100+"%"}}/></div></div><div><span>{campaign.next?campaign.next.name:"Career complete"}<b>{campaign.stars}/{campaignGoal} REP</b></span><div className="hud-track"><i style={{width:unlockPercent+"%"}}/></div></div></div><div className="hud-footer"><span><CalendarDays size={14}/> Resets {dateText(game.nextReset,{weekday:"short",month:"short",day:"numeric"})}</span><b>{game.xp} weekly XP</b></div></>:<div className="hud-track"><i style={{width:completion+"%"}}/></div>}
-    </section>
+    </section>}
     <section className={"morning-card panel "+(bonuses.early?"morning-earned":"")}><div className="morning-top"><div className="morning-icon"><Sun size={24}/></div><div><h2>{prefs.gameMode&&bonuses.enabled?"5:30 AM bonus":"Morning check-in"}</h2><p>{prefs.gameMode&&bonuses.enabled?"Wake 5:00–5:30 AM and log at least 7 hours of sleep.":"Record your wake-up time and sleep."}</p></div>{prefs.gameMode&&bonuses.enabled&&<span className="morning-prize">{bonuses.early?<><CheckCircle2 size={16}/> +25 XP earned</>:"+25 XP"}</span>}</div><div className="morning-actions"><button disabled={!loaded} onClick={()=>open("wake")}><Sun size={19}/><div><small>Wake-up</small><b>{day.wake?clock(day.wake):"Log time"}</b></div><ChevronRight size={17}/></button><button disabled={!loaded} onClick={()=>open("sleep")}><Moon size={19}/><div><small>Sleep</small><b>{day.sleep==null?"Log hours":fmt(day.sleep)+" h"}</b></div><ChevronRight size={17}/></button></div>{prefs.gameMode&&bonuses.enabled&&<p className="morning-note">{bonuses.early?"Bonus earned.":bonuses.inWindow&&day.sleep==null?"Add your actual sleep duration to check eligibility.":bonuses.inWindow&&!bonuses.enoughSleep?"No bonus today; rest comes first.":"Optional bonus. No penalty for missing it or taking extra rest."}</p>}</section>
-    <div className="today-switch" role="group" aria-label="Today view"><button aria-pressed={todayMode==="missions"} className={todayMode==="missions"?"active":""} onClick={()=>setTodayMode("missions")}><ClipboardList size={19}/> {prefs.gameMode?"Missions":"Tasks"} <small>{checkCount}/{totalTasks}</small></button><button aria-pressed={todayMode==="log"} className={todayMode==="log"?"active":""} onClick={()=>setTodayMode("log")}><HeartPulse size={19}/> Daily Log</button></div>
+
     {todayMode==="missions"?<>
       {prefs.gameMode&&<section className="panel missions-compact"><div className="section-heading"><h2>Daily missions</h2><button className="text-action" onClick={()=>navigate("goals")}>Edit goals</button></div>
       <div className="mission-pair">{nextQuest&&<button className="next-quest" onClick={()=>questAction(nextQuest.id)} disabled={!loaded}><div className="next-quest-icon"><Zap size={22}/></div><span><small>NEXT MISSION</small><b>{nextQuest.title}</b><span>{nextQuest.description}</span></span><strong>+{nextXP} XP <ArrowRight size={17}/></strong></button>}<button className={"side-quest "+(selectedCampaign.bonus?"side-cleared":"")} disabled={!loaded} onClick={()=>questAction(selectedCampaign.challenge.id)}><span className="side-icon">{selectedCampaign.bonus?<CheckCircle2 size={23}/>:<Flag size={21}/>}</span><span><small>{selected===today?"TODAY'S SIDE JOB":"SIDE JOB"}</small><b>{selectedCampaign.challenge.name}</b><small>{selectedCampaign.challenge.detail}</small></span><strong>{selectedCampaign.bonus?"Cleared":"+1 REP"}</strong></button></div>
@@ -313,8 +347,9 @@ export function Daybook({storageMode="cloud"}:{storageMode?:"cloud"|"local"}){
    </>}
    {tab==="history"&&<>
      <div className="summary-grid"><div className="panel stat"><span>Days logged</span><strong>{timePeriod.filter(k=>logged(days[k])).length}<small> / {range}</small></strong></div><div className="panel stat"><span>Movement days</span><strong>{timePeriod.filter(k=>(days[k]?.minutes||0)>0).length}</strong></div><div className="panel stat"><span>Sleep average</span><strong>{(()=>{const vals=timePeriod.map(k=>days[k]?.sleep).filter((x):x is number=>x!=null);return vals.length?fmt(vals.reduce((a,b)=>a+b,0)/vals.length):"—"})()}<small> hrs</small></strong></div></div>
+     <section className="panel priority-history"><div className="section-heading"><h2><Target size={20}/> Priority wins</h2><span>{range} days</span></div><div className="priority-history-total"><strong>{timePeriod.reduce((n,k)=>n+priorityList(days[k]).filter(t=>t.done).length,0)}</strong><span>priorities completed · {timePeriod.reduce((n,k)=>n+priorityList(days[k]).length,0)} planned</span></div><div className="priority-history-strip">{week.map(k=>{const p=priorityList(days[k]),done=p.filter(t=>t.done).length;return <button key={k} onClick={()=>{setSelected(k);setTodayMode("missions");navigate("today")}} aria-label={dateText(k,{weekday:"long",month:"short",day:"numeric"})+": "+done+" of "+p.length+" priorities complete"}><small>{dateText(k,{weekday:"short"})}</small><span className={done?"positive":""}>{done||"·"}</span></button>})}</div></section>
      <section className="panel trend-panel"><div className="section-heading"><h2>Daily routines</h2><span>Completed tasks per day</span></div><div className="chart-bars">{timePeriod.map(k=>{const d=days[k];const amount=prefs.habits.filter(h=>d?.checks?.[h.id]).length+(d?.tasks?.filter(t=>t.done).length||0);const max=prefs.habits.length+(d?.tasks?.length||0);return <button title={dateText(k,{month:"short",day:"numeric"})+": "+amount+" completed"} key={k} className="chart-col" onClick={()=>{setSelected(k);navigate("today")}}><div className="chart-track"><div style={{height:max?Math.max(amount?5:0,amount/max*100)+"%":"0%"}}/></div><span>{range===7?dateText(k,{weekday:"short"}):fromKey(k).getDate()%5===0?fromKey(k).getDate():""}</span></button>})}</div></section>
-     <section className="panel history-panel"><div className="section-heading"><h2>Daily entries</h2><span>{range} days</span></div><div className="history-list">{[...timePeriod].reverse().map(k=>{const d=days[k]||{};return <button key={k} className="history-row" onClick={()=>{setSelected(k);navigate("today")}}><div className="history-date"><b>{dateText(k,{weekday:"short",month:"short",day:"numeric"})}</b><small>{scoreDay(d,scoringPlan,k<today).recorded?scoreDay(d,scoringPlan,k<today).percent+"% · "+scoreDay(d,scoringPlan,k<today).grade:logged(d)?"Logged":"No entry"}</small></div><div className="history-metrics"><span><Sun size={16}/>{clock(d.wake)}</span><span><Dumbbell size={16}/>{d.movement==="Rest day"?"Rest":d.minutes==null?"—":d.minutes+"m"}</span>{prefs.showWeight&&<span><Scale size={16}/>{d.weight==null?"—":fmt(d.weight)+" lb"}</span>}{prefs.showCalories&&<span><Utensils size={16}/>{d.calories==null?"—":fmt(d.calories)+" kcal"}</span>}</div><ChevronRight size={18}/></button>})}</div></section>
+     <section className="panel history-panel"><div className="section-heading"><h2>Daily entries</h2><span>{range} days</span></div><div className="history-list">{[...timePeriod].reverse().map(k=>{const d=days[k]||{};return <button key={k} className="history-row" onClick={()=>{setSelected(k);navigate("today")}}><div className="history-date"><b>{dateText(k,{weekday:"short",month:"short",day:"numeric"})}</b><small>{scoreDay(d,scoringPlan,k<today).recorded?scoreDay(d,scoringPlan,k<today).percent+"% · "+scoreDay(d,scoringPlan,k<today).grade:logged(d)?"Logged":"No entry"}</small></div><div className="history-metrics">{priorityList(d).length>0&&<span><Target size={16}/>{priorityList(d).filter(t=>t.done).length}/{priorityList(d).length}</span>}<span><Sun size={16}/>{clock(d.wake)}</span><span><Dumbbell size={16}/>{d.movement==="Rest day"?"Rest":d.minutes==null?"—":d.minutes+"m"}</span>{prefs.showWeight&&<span><Scale size={16}/>{d.weight==null?"—":fmt(d.weight)+" lb"}</span>}{prefs.showCalories&&<span><Utensils size={16}/>{d.calories==null?"—":fmt(d.calories)+" kcal"}</span>}</div><ChevronRight size={18}/></button>})}</div></section>
    </>}
    {tab==="forecast"&&<>
     {!prefs.showWeight?<section className="panel"><h2>Weight tracking is turned off</h2><p className="muted">You can enable it in Settings whenever you choose.</p><button className="primary" onClick={()=>navigate("settings")}>Settings</button></section>:<>
