@@ -2,24 +2,24 @@
 // No weight, food, exercise-volume, or sleep measurements affect rewards.
 import {scoreDay,seasonStart,type GameDay,type ScorePlan} from "./game";
 export const rivals=[
- {id:"trailhead",name:"Trailhead",symbol:"🧭",color:"#4c9bf6",stars:0,subtitle:"Your adventure begins"},
- {id:"scout",name:"Scout",symbol:"🏕️",color:"#59c8a2",stars:1,subtitle:"First step completed"},
- {id:"spark",name:"Spark",symbol:"⚡",color:"#f6cc6d",stars:4,subtitle:"Ready for action"},
- {id:"warden",name:"Warden",symbol:"🛡️",color:"#83c2fb",stars:8,subtitle:"Guardian of your routine"},
- {id:"ranger",name:"Ranger",symbol:"🏹",color:"#87d79a",stars:15,subtitle:"Steady progress"},
- {id:"mage",name:"Mage",symbol:"🔮",color:"#c3a3fb",stars:25,subtitle:"Master of small changes"},
- {id:"phoenix",name:"Phoenix",symbol:"🔥",color:"#f6a46d",stars:40,subtitle:"A fresh start, anytime"},
- {id:"navigator",name:"Navigator",symbol:"🌊",color:"#6edee5",stars:60,subtitle:"Find your own course"},
- {id:"astral",name:"Astral",symbol:"🪐",color:"#d3a9ff",stars:90,subtitle:"Reach beyond the ordinary"},
- {id:"crown",name:"Crowned",symbol:"👑",color:"#f4d271",stars:130,subtitle:"A collection to be proud of"},
- {id:"dragon",name:"Dragon",symbol:"🐉",color:"#ffaf99",stars:180,subtitle:"Long-term momentum"},
- {id:"legend",name:"Legend",symbol:"💎",color:"#a1faf5",stars:250,subtitle:"The campaign's highest title"}
+ {id:"trailhead",name:"New Arrival",symbol:"🧢",color:"#70a8f5",stars:0,subtitle:"Fresh in town"},
+ {id:"scout",name:"Street Rookie",symbol:"📱",color:"#64d0ae",stars:1,subtitle:"Starting to make a name"},
+ {id:"spark",name:"Local Hustler",symbol:"🔑",color:"#f5ca68",stars:4,subtitle:"Making things happen"},
+ {id:"warden",name:"Wheelman",symbol:"🚘",color:"#8bbcf7",stars:8,subtitle:"Moving up in the city"},
+ {id:"ranger",name:"The Fixer",symbol:"🕶️",color:"#91d6a0",stars:15,subtitle:"Getting it done"},
+ {id:"mage",name:"Crew Chief",symbol:"🤝",color:"#c1a9f2",stars:25,subtitle:"Running the crew"},
+ {id:"phoenix",name:"Shot Caller",symbol:"📞",color:"#f2a970",stars:40,subtitle:"Calling your own shots"},
+ {id:"navigator",name:"The Boss",symbol:"💼",color:"#6edee5",stars:60,subtitle:"Running the operation"},
+ {id:"astral",name:"Power Broker",symbol:"🏙️",color:"#d3a9ff",stars:90,subtitle:"Building your network"},
+ {id:"crown",name:"Kingpin",symbol:"🏦",color:"#f4d271",stars:130,subtitle:"A reputation that speaks for itself"},
+ {id:"dragon",name:"City Mogul",symbol:"🏢",color:"#ffaf99",stars:180,subtitle:"An empire of your own"},
+ {id:"legend",name:"Untouchable",symbol:"🏆",color:"#a1faf5",stars:250,subtitle:"The top of the city"}
 ] as const;
 export type Reward=typeof rivals[number];
 const challenges=[
- {id:"chores",name:"Home base",detail:"Meet your chosen chore goal."},
- {id:"habits",name:"Build your kit",detail:"Meet your chosen habit goal."},
- {id:"reflect",name:"Captain's log",detail:"Write a short reflection."}
+ {id:"chores",name:"Property upkeep",detail:"Meet your chosen chore goal."},
+ {id:"habits",name:"Put in work",detail:"Meet your chosen habit goal."},
+ {id:"reflect",name:"Debrief",detail:"Write a short reflection."}
 ] as const;
 export function campaignDay(date:string,d:GameDay={},plan:ScorePlan){
  const qs=scoreDay(d,plan).quests;

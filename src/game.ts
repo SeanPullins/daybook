@@ -97,7 +97,7 @@ export function gameStats(days:Record<string,GameDay>,today:string,plan:ScorePla
  const ontimeDays=daily.filter(s=>s.quests.some(q=>q.id==="morning"&&q.status==="met")).length;
  const restDays=past.filter(([,d])=>d.movement==="Rest day").length;
  const firstMonths=daily.filter(d=>d.bonus>0).length;
- const ranks=["Rookie","Explorer","Pathfinder","Builder","Adventurer","Champion","Master","Legend"];
+ const ranks=["Rookie","Local","Regular","Operator","Crew Lead","Executive","High Roller","Top Dog"];
  const bestLevel=Math.max(progress.level,...history.map(h=>h.level));
  return {xp,...progress,lifetimeXP,start,end,nextReset,weekDays,history,bestLevel,bonus:current.bonus,activeDays:current.activeDays,fullDays:current.fullDays,ontimeDays,rank:ranks[Math.min(ranks.length-1,Math.floor((progress.level-1)/2))],
   badges:[
