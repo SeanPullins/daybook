@@ -1,4 +1,4 @@
-# Daybook
+# Mission Possible (formerly Daybook)
 
 A mobile-friendly daily behavior tracker with monthly weight check-ins, optional descriptive projections and personal goals.
 
@@ -49,3 +49,9 @@ An optional end-of-day review can subtract 5 XP per missed household chore targe
 
 ## Running daily calorie log
 Open Daily Log → Calorie intake to add individual calorie amounts and optional meal/food labels. The running total updates and saves after each addition. Entries can be edited or removed, and the calorie log can be marked complete and reopened. Previous single-number totals appear as a preserved editable entry. The daily total remains available to History and backups. Calorie entries and completion remain separate from XP and never trigger calorie targets or point changes.
+
+## Reported calories eaten vs. burned
+Daily Log groups the intake ledger with a manually entered cumulative total energy expenditure (resting + active), and displays the neutral difference (eaten minus burned). Mark both logs complete when the day's data is final. History and Forecast include 7-day, 30-day and month-to-date totals using only days with both completed logs. Partial days are excluded rather than extrapolated. The energy totals are contextual information for the existing measured-weight forecast; they are not converted into pounds or tied to XP, target calorie levels or exercise goals. The burn log is a manual estimate, not a new live Apple Health connection.
+
+## App name and updates
+Mission Possible keeps the original Daybook URL and browser storage key, so existing diary entries and backups remain compatible. Use the refresh icon in the header or Settings → App updates to check the build manifest and reload with a fresh URL. Refresh is disabled when diary changes have not been saved. Increment `version.json` build number for each release and commit updated assets; GitHub Pages needs a short time to publish them.
