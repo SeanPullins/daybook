@@ -1,9 +1,7 @@
 export type ScorePlan={wakeTarget:string;wakeGrace:number;choreTarget:number;habitTarget:number;choreIds:string[];habitIds:string[]};
 export type GameDay={wake?:string;sleep?:number|null;movement?:string;minutes?:number|null;energy?:number|null;water?:number|null;steps?:number|null;checks?:Record<string,boolean>;tasks?:{done:boolean}[];note?:string;calories?:number|null;weight?:number|null;scorePlan?:ScorePlan};
 export type ScorePrefs={wakeTarget?:string;wakeGrace?:number;choreTarget?:number;habitTarget?:number;habits?:{id:string;kind:"habit"|"chore"}[]};
-export const palette=["ocean","midnight","royal","forest","sunset","crimson"] as const;
-export type Theme=typeof palette[number];
-export function validTheme(value:unknown):Theme{return palette.includes(value as Theme)?value as Theme:"ocean";}
+export {palette,validTheme,type Theme} from "./themes";
 const clampInt=(n:unknown,fallback:number,max:number)=>typeof n==="number"&&Number.isFinite(n)?Math.round(Math.max(0,Math.min(n,max))):fallback;
 const minutes=(v?:string)=>v&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?+v.slice(0,2)*60 + +v.slice(3,5):null;
 export function showClock(t:string){const m=minutes(t);return m==null?"Not set":(Math.floor(m/60)%12||12)+":"+String(m%60).padStart(2,"0")+" "+(m>=720?"PM":"AM")}
