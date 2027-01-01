@@ -54,33 +54,65 @@ export function scoreDay(d:GameDay={},fallback:ScorePlan=makePlan(),closed=false
  return {quests:list,earned,possible,pending,lost,percent,grade,recorded,completed:list.filter(q=>q.status==="met").length,active:list.filter(q=>q.status!=="off").length};
 }
 export function xpForDay(d?:GameDay,plan?:ScorePlan){return scoreDay(d||{},plan).earned}
+export const MONTHLY_CHECKIN_XP=200;
+// A fixed monthly entry bonus only. It is independent of the measured
+// weight or the direction of change, and can be earned once per month.
+export function monthlyBonus(date:string,d?:GameDay){
+ return /^\d{4}-\d{2}-01$/.test(date)&&typeof d?.weight==="number"&&Number.isFinite(d.weight)&&d.weight>0?MONTHLY_CHECKIN_XP:0;
+}
+export function datePlus(date:string,n:number){
+ return new Date(Date.parse(date+"T12:00:00Z")+n*86400000).toISOString().slice(0,10);
+}
+export function seasonStart(date:string){
+ const weekday=new Date(date+"T12:00:00Z").getUTCDay();
+ return datePlus(date,-((weekday+6)%7));
+}
+export function seasonXPForDay(date:string,d?:GameDay,plan?:ScorePlan){
+ return xpForDay(d,plan)+monthlyBonus(date,d);
+}
 export function levelProgress(xp:number){
  let level=1,base=0;
- // Level 2 needs 100 XP; every subsequent level needs another 100 XP more.
- while(xp>=base+100*level){base+=100*level;level++;}
- return {level,levelXP:xp-base,nextXP:100*level};
+ // Weekly levels: 50 XP, then 75, 100, 125, etc.
+ while(xp>=base+50+25*(level-1)){base+=50+25*(level-1);level++;}
+ return {level,levelXP:xp-base,nextXP:50+25*(level-1)};
 }
 export function gameStats(days:Record<string,GameDay>,today:string,plan:ScorePlan=makePlan()){
- const past=Object.entries(days).filter(([k])=>k<=today), daily=past.map(([date,d])=>scoreDay(d,plan,date<today));
- const xp=daily.reduce((a,s)=>a+s.earned,0),progress=levelProgress(xp);
- const activeDays=daily.filter(s=>s.recorded).length;
- const fullDays=daily.filter(s=>s.recorded&&s.earned===s.possible).length;
+ const past=Object.entries(days).filter(([k])=>k<=today);
+ const daily=past.map(([date,d])=>({date,...scoreDay(d,plan,date<today),bonus:monthlyBonus(date,d)}));
+ const start=seasonStart(today),end=datePlus(start,6),nextReset=datePlus(start,7);
+ const weekDays=Array.from({length:7},(_,i)=>datePlus(start,i));
+ const seasons=new Map<string,{start:string;xp:number;bonus:number;activeDays:number;fullDays:number}>();
+ for(const d of daily){
+  if(!d.recorded&&!d.bonus)continue;
+  const k=seasonStart(d.date),s=seasons.get(k)||{start:k,xp:0,bonus:0,activeDays:0,fullDays:0};
+  s.xp+=d.earned+d.bonus;s.bonus+=d.bonus;if(d.recorded)s.activeDays++;if(d.recorded&&d.earned===d.possible)s.fullDays++;
+  seasons.set(k,s);
+ }
+ const current=seasons.get(start)||{start,xp:0,bonus:0,activeDays:0,fullDays:0};
+ const history=[...seasons.values()].filter(s=>s.start<start).sort((a,b)=>b.start.localeCompare(a.start)).map(s=>({...s,...levelProgress(s.xp),end:datePlus(s.start,6)}));
+ const xp=current.xp,progress=levelProgress(xp);
+ const lifetimeXP=daily.reduce((a,s)=>a+s.earned+s.bonus,0);
+ const allActiveDays=daily.filter(s=>s.recorded).length;
+ const allFullDays=daily.filter(s=>s.recorded&&s.earned===s.possible).length;
  const reflections=past.filter(([,d])=>!!d.note?.trim()).length;
  const routineDays=daily.filter(s=>s.quests.some(q=>(q.id==="chores"||q.id==="habits")&&q.status==="met")).length;
  const ontimeDays=daily.filter(s=>s.quests.some(q=>q.id==="morning"&&q.status==="met")).length;
  const restDays=past.filter(([,d])=>d.movement==="Rest day").length;
+ const firstMonths=daily.filter(d=>d.bonus>0).length;
  const ranks=["Rookie","Explorer","Pathfinder","Builder","Adventurer","Champion","Master","Legend"];
- return {xp,...progress,activeDays,fullDays,ontimeDays,rank:ranks[Math.min(ranks.length-1,Math.floor((progress.level-1)/2))],
+ const bestLevel=Math.max(progress.level,...history.map(h=>h.level));
+ return {xp,...progress,lifetimeXP,start,end,nextReset,weekDays,history,bestLevel,bonus:current.bonus,activeDays:current.activeDays,fullDays:current.fullDays,ontimeDays,rank:ranks[Math.min(ranks.length-1,Math.floor((progress.level-1)/2))],
   badges:[
-   {id:"first",name:"First step",detail:"Earn your first XP",earned:xp>0,icon:"spark"},
-   {id:"week",name:"Week builder",detail:"Record goal progress on 7 days",earned:activeDays>=7,icon:"calendar"},
-   {id:"full",name:"Perfect score",detail:"Meet every active daily goal once",earned:fullDays>=1,icon:"check"},
+   {id:"first",name:"First step",detail:"Earn your first XP",earned:lifetimeXP>0,icon:"spark"},
+   {id:"week",name:"Week builder",detail:"Record goal progress on 7 days",earned:allActiveDays>=7,icon:"calendar"},
+   {id:"full",name:"Perfect score",detail:"Meet every active daily goal once",earned:allFullDays>=1,icon:"check"},
    {id:"routine",name:"Home hero",detail:"Meet a chore or habit target on 10 days",earned:routineDays>=10,icon:"home"},
    {id:"reflect",name:"Story keeper",detail:"Write 5 daily reflections",earned:reflections>=5,icon:"book"},
    {id:"rest",name:"Recharge",detail:"Record a rest day",earned:restDays>=1,icon:"moon"},
    {id:"ontime",name:"Early bird",detail:"Meet your wake-up target on 5 days",earned:ontimeDays>=5,icon:"sun"},
-   {id:"month",name:"Momentum",detail:"Record goal progress on 30 days",earned:activeDays>=30,icon:"flame"},
-   {id:"level",name:"Level 5",detail:"Reach Level 5",earned:progress.level>=5,icon:"trophy"}
+   {id:"month",name:"Momentum",detail:"Record goal progress on 30 days",earned:allActiveDays>=30,icon:"flame"},
+   {id:"monthly",name:"Monthly milestone",detail:"Complete one monthly check-in",earned:firstMonths>=1,icon:"calendar"},
+   {id:"level",name:"Season Level 5",detail:"Reach Level 5 in any weekly season",earned:bestLevel>=5,icon:"trophy"}
   ]
  };
 }
