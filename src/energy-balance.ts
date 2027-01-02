@@ -18,3 +18,8 @@ export function summarizeEnergy(days:Record<string,EnergyDay>,start:string,endEx
  const availableDays=Math.max(0,Math.round((Date.parse(endExclusive+"T12:00:00Z")-Date.parse(start+"T12:00:00Z"))/86400000));
  return {eaten,burned,balance:eaten!==null&&burned!==null?round(eaten-burned):null,pairedDays:paired.length,availableDays,partialDays:records.filter(row=>!row.complete&&(row.eaten!==null||row.burned!==null)).length};
 }
+
+export function energyLedger(days:Record<string,EnergyDay>,start:string,endExclusive:string){
+ let running:number|null=null;
+ return Object.entries(days).filter(([date])=>date>=start&&date<endExclusive).sort(([a],[b])=>a.localeCompare(b)).map(([date,day])=>({date,...energyForDay(day)})).filter(row=>row.eaten!==null||row.burned!==null).map(row=>{if(row.complete)running=round((running??0)+row.balance!);return {...row,running};});
+}

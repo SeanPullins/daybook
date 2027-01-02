@@ -1,8 +1,9 @@
 import React,{useState} from "react";
 import {Activity,ArrowRight,CheckCircle2,Flame,Plus,Utensils,X} from "lucide-react";
-import {energyForDay,burnTotal,summarizeEnergy,type EnergyDay} from "./energy-balance";
+import {energyForDay,burnTotal,summarizeEnergy,energyLedger,type EnergyDay} from "./energy-balance";
 const fmt=(n:number|null)=>n===null?"—":n.toLocaleString("en-US",{maximumFractionDigits:1});
 const signed=(n:number|null)=>n===null?"—":(n>0?"+":n<0?"−":"")+fmt(Math.abs(n));
+const balanceLabel=(n:number|null)=>n===null?"Awaiting both entries":n<0?"Deficit":n>0?"Surplus":"Balanced";
 export function EnergyDayPanel({day,onIntake,onBurn,loaded,onReport}:{day:EnergyDay;onIntake:()=>void;onBurn:()=>void;loaded:boolean;onReport:()=>void}){
  const v=energyForDay(day);
  return <section className="panel energy-panel" aria-label="Daily energy balance">
@@ -11,7 +12,7 @@ export function EnergyDayPanel({day,onIntake,onBurn,loaded,onReport}:{day:Energy
   <button className="energy-side" onClick={onIntake} disabled={!loaded}><div><Utensils size={19}/><span>Calories eaten</span><Plus size={17}/></div><strong>{fmt(v.eaten)} <small>kcal</small></strong><span>{v.intakeComplete?"Complete":v.eaten===null?"Add food entries":"In progress"}</span></button>
   <button className="energy-side" onClick={onBurn} disabled={!loaded}><div><Flame size={19}/><span>Calories burned</span><Plus size={17}/></div><strong>{fmt(v.burned)} <small>kcal</small></strong><span>{v.burnComplete?"Complete":v.burned===null?"Log total burned":"In progress"}</span></button>
  </div>
- <div className="energy-difference"><div><b>Reported difference</b><small>Eaten minus burned{v.balance!==null&&!v.complete?" · in progress":""}</small></div><strong>{signed(v.balance)} <small>kcal</small></strong></div>
+ <div className="energy-difference"><div><b>{balanceLabel(v.balance)}</b><small>Eaten minus burned{v.balance!==null&&!v.complete?" · in progress":""}</small></div><strong>{signed(v.balance)} <small>kcal</small></strong></div>
  <p className="energy-note">{v.complete?"Both logs complete. Included in your period totals.":"Complete both daily logs to include them in your period totals."} Independent of XP.</p>
  </section>
 }
@@ -36,12 +37,18 @@ export function EnergyReport({days,today,forecast=false,defaultPeriod="month",la
  const options:ReadonlyArray<readonly [Period,string]> = [["7","7 days"],["30","30 days"],["month","This month"],...(lastWeighIn?[["since","Since weigh-in"] as const]:[])];
  const start=period==="since"&&lastWeighIn?lastWeighIn:period==="month"||period==="since"?today.slice(0,7)+"-01":add(today,1-Number(period));
  const data=summarizeEnergy(days,start,add(today,1));
+ const ledger=energyLedger(days,start,add(today,1));
  return <section className="panel energy-report" aria-label="Energy balance report">
  <div className="section-heading"><h2><Activity size={21}/> Energy balance totals</h2><span>Completed paired days</span></div>
  <div className="energy-period" role="group" aria-label="Energy report period">{options.map(([id,label])=><button key={id} className={period===id?"active":""} aria-pressed={period===id} onClick={()=>setPeriod(id)}>{label}</button>)}</div>
  <div className="energy-coverage"><span>{data.pairedDays} of {data.availableDays} days complete</span>{data.partialDays>0&&<small>{data.partialDays} partial {data.partialDays===1?"day":"days"} excluded</small>}</div>
  <div className="energy-coverage-track" aria-hidden="true"><i style={{width:data.availableDays?100*data.pairedDays/data.availableDays+"%":"0%"}}/></div>
  <div className="energy-report-grid"><div><small>Total eaten</small><strong>{fmt(data.eaten)}</strong><small>kcal</small></div><div><small>Total burned</small><strong>{fmt(data.burned)}</strong><small>kcal</small></div><div><small>Eaten − burned</small><strong>{signed(data.balance)}</strong><small>kcal</small></div></div>
+ <div className="energy-ledger">
+ <div className="section-heading"><h2>Daily balance ledger</h2><span>kcal</span></div>
+ {ledger.length===0?<p className="energy-note">No calorie entries in this period.</p>:<div className="energy-ledger-scroll"><table className="energy-ledger-table"><thead><tr><th scope="col">Date</th><th scope="col">Daily net</th><th scope="col">Running net</th></tr></thead><tbody>{[...ledger].reverse().map(row=><tr key={row.date}><th scope="row">{new Date(row.date+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"})}<small>{row.complete?balanceLabel(row.balance):"Incomplete"}</small></th><td>{signed(row.balance)}</td><td>{row.complete?signed(row.running):"—"}</td></tr>)}</tbody></table></div>}
+ <p className="energy-note">Negative = reported deficit; positive = surplus. Running net includes completed days only. It is not a remaining calorie target.</p>
+ </div>
  <p className="energy-note">{data.pairedDays===0?"Complete both calorie logs on the same date to start this report.":"Totals only include dates when both logs are complete, not estimates for missing days."}{forecast?" Your weight forecast below uses measured monthly weights and observed habit trends. Reported energy balance is context, not a calorie-to-weight conversion.":""}</p>
  </section>
 }
