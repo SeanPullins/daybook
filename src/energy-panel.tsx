@@ -33,6 +33,7 @@ export function BurnDialog({day,dateLabel,loaded,onChange,onClose}:{day:EnergyDa
 }
 function GoalProgressCard({days,today,goal,balance}:{days:Record<string,EnergyDay&{weight?:number|null}>;today:string;goal?:number|null;balance:number|null}){
  const p=goalProgress(days,today,goal);
+ const lifetime=p.startDate?summarizeEnergy(days,p.startDate,add(today,1)):null;
  const weight=(n:number|null)=>n===null?"—":fmt(n)+" lb";
  const date=(d:string|null)=>d?new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}):"No check-in";
  return <section className="energy-goal" aria-label="Goal progress">
@@ -44,6 +45,7 @@ function GoalProgressCard({days,today,goal,balance}:{days:Record<string,EnergyDa
  <div><small>Difference to goal</small><strong>{weight(p.difference)}</strong><small>{p.status}</small></div>
  <div><small>Measured progress</small><strong>{p.percent===null?"—":p.percent+"%"}</strong><small>From first check-in</small></div>
  <div><small>Reported net energy</small><strong>{signed(balance)}{balance===null?"":" kcal"}</strong><small>Selected period</small></div>
+ <div className="energy-goal-lifetime"><small>Net energy since starting weigh-in</small><strong>{signed(lifetime?.balance??null)}{lifetime?.balance!=null?" kcal":""}</strong><small>{lifetime?`${lifetime.pairedDays} of ${lifetime.availableDays} days complete · since ${date(p.startDate)}`:"Add a monthly check-in to start this total."}</small></div>
  </div><p className="energy-note">Updates from monthly check-ins and your saved goal. The energy total is a separate estimate, not a calorie-burning target.</p>
  </section>
 }
