@@ -1,5 +1,6 @@
 import React,{useState} from "react";
 import {Activity,ArrowRight,CheckCircle2,Flame,Plus,Utensils,X} from "lucide-react";
+import {goalProgress} from "./goal-progress";
 import {energyForDay,burnTotal,summarizeEnergy,energyLedger,type EnergyDay} from "./energy-balance";
 const fmt=(n:number|null)=>n===null?"—":n.toLocaleString("en-US",{maximumFractionDigits:1});
 const signed=(n:number|null)=>n===null?"—":(n>0?"+":n<0?"−":"")+fmt(Math.abs(n));
@@ -30,9 +31,26 @@ export function BurnDialog({day,dateLabel,loaded,onChange,onClose}:{day:EnergyDa
  </form>
  </section>
 }
+function GoalProgressCard({days,today,goal,balance}:{days:Record<string,EnergyDay&{weight?:number|null}>;today:string;goal?:number|null;balance:number|null}){
+ const p=goalProgress(days,today,goal);
+ const weight=(n:number|null)=>n===null?"—":fmt(n)+" lb";
+ const date=(d:string|null)=>d?new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}):"No check-in";
+ return <section className="energy-goal" aria-label="Goal progress">
+ <div className="section-heading"><h2>Goal progress</h2><span>{p.status}</span></div>
+ <div className="energy-goal-grid">
+ <div><small>Starting weight</small><strong>{weight(p.start)}</strong><small>{date(p.startDate)}</small></div>
+ <div><small>Latest weight</small><strong>{weight(p.latest)}</strong><small>{date(p.latestDate)}</small></div>
+ <div><small>Goal weight</small><strong>{weight(p.target)}</strong><small>From Goals</small></div>
+ <div><small>Difference to goal</small><strong>{weight(p.difference)}</strong><small>{p.status}</small></div>
+ <div><small>Measured progress</small><strong>{p.percent===null?"—":p.percent+"%"}</strong><small>From first check-in</small></div>
+ <div><small>Reported net energy</small><strong>{signed(balance)}{balance===null?"":" kcal"}</strong><small>Selected period</small></div>
+ </div><p className="energy-note">Updates from monthly check-ins and your saved goal. The energy total is a separate estimate, not a calorie-burning target.</p>
+ </section>
+}
+
 type Period="7"|"30"|"month"|"since";
 const add=(date:string,days:number)=>new Date(Date.parse(date+"T12:00:00Z")+days*86400000).toISOString().slice(0,10);
-export function EnergyReport({days,today,forecast=false,defaultPeriod="month",lastWeighIn}:{days:Record<string,EnergyDay>;today:string;forecast?:boolean;defaultPeriod?:Period;lastWeighIn?:string}){
+export function EnergyReport({days,today,forecast=false,defaultPeriod="month",lastWeighIn,showGoal=false,weightGoal}:{days:Record<string,EnergyDay&{weight?:number|null}>;today:string;forecast?:boolean;defaultPeriod?:Period;lastWeighIn?:string;showGoal?:boolean;weightGoal?:number|null}){
  const [period,setPeriod]=useState<Period>(defaultPeriod);
  const options:ReadonlyArray<readonly [Period,string]> = [["7","7 days"],["30","30 days"],["month","This month"],...(lastWeighIn?[["since","Since weigh-in"] as const]:[])];
  const start=period==="since"&&lastWeighIn?lastWeighIn:period==="month"||period==="since"?today.slice(0,7)+"-01":add(today,1-Number(period));
@@ -49,6 +67,7 @@ export function EnergyReport({days,today,forecast=false,defaultPeriod="month",la
  {ledger.length===0?<p className="energy-note">No calorie entries in this period.</p>:<div className="energy-ledger-scroll"><table className="energy-ledger-table"><thead><tr><th scope="col">Date</th><th scope="col">Daily net</th><th scope="col">Running net</th></tr></thead><tbody>{[...ledger].reverse().map(row=><tr key={row.date}><th scope="row">{new Date(row.date+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"})}<small>{row.complete?balanceLabel(row.balance):"Incomplete"}</small></th><td>{signed(row.balance)}</td><td>{row.complete?signed(row.running):"—"}</td></tr>)}</tbody></table></div>}
  <p className="energy-note">Negative = reported deficit; positive = surplus. Running net includes completed days only. It is not a remaining calorie target.</p>
  </div>
+ {showGoal&&<GoalProgressCard days={days} today={today} goal={weightGoal} balance={data.balance}/>}
  <p className="energy-note">{data.pairedDays===0?"Complete both calorie logs on the same date to start this report.":"Totals only include dates when both logs are complete, not estimates for missing days."}{forecast?" Your weight forecast below uses measured monthly weights and observed habit trends. Reported energy balance is context, not a calorie-to-weight conversion.":""}</p>
  </section>
 }
