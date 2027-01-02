@@ -32,7 +32,7 @@ export function BurnDialog({day,dateLabel,loaded,onChange,onClose}:{day:EnergyDa
  </section>
 }
 type GoalEstimate={date:string;reached:boolean}|null;
-function GoalProgressCard({days,today,goal,balance,goalEstimate,estimateReason}:{days:Record<string,EnergyDay&{weight?:number|null}>;today:string;goal?:number|null;balance:number|null;goalEstimate?:GoalEstimate;estimateReason?:string}){
+function GoalProgressCard({days,today,goal,balance,goalEstimate,estimateReason,energyNote}:{days:Record<string,EnergyDay&{weight?:number|null}>;today:string;goal?:number|null;balance:number|null;goalEstimate?:GoalEstimate;estimateReason?:string;energyNote?:string}){
  const p=goalProgress(days,today,goal);
  const lifetime=p.startDate?summarizeEnergy(days,p.startDate,add(today,1)):null;
  const weeks=goalEstimate&&!goalEstimate.reached?Math.max(0,Math.ceil((Date.parse(goalEstimate.date+"T12:00:00Z")-Date.parse(today+"T12:00:00Z"))/(7*86400000))):null;
@@ -48,14 +48,14 @@ function GoalProgressCard({days,today,goal,balance,goalEstimate,estimateReason}:
  <div><small>Measured progress</small><strong>{p.percent===null?"—":p.percent+"%"}</strong><small>From first check-in</small></div>
  <div><small>Reported net energy</small><strong>{signed(balance)}{balance===null?"":" kcal"}</strong><small>Selected period</small></div>
  <div className="energy-goal-lifetime"><small>Net energy since starting weigh-in</small><strong>{signed(lifetime?.balance??null)}{lifetime?.balance!=null?" kcal":""}</strong><small>{lifetime?`${lifetime.pairedDays} of ${lifetime.availableDays} days complete · since ${date(p.startDate)}`:"Add a monthly check-in to start this total."}</small></div>
- <div className="energy-goal-lifetime"><small>Estimated time to goal</small><strong>{goalEstimate?.reached?"At recorded goal":weeks===null?"Not enough reliable data":weeks===0?"Around now":weeks===1?"About 1 week":`About ${weeks} weeks`}</strong><small>{goalEstimate?(goalEstimate.reached?"Recorded "+date(goalEstimate.date):"Estimated date: "+date(goalEstimate.date)+" · not a deadline"):p.target===null?"Save a personal weight goal first.":estimateReason||"Your recorded trend does not support a reliable estimate yet."}</small></div>
+ <div className="energy-goal-lifetime"><small>Estimated time to goal</small><strong>{goalEstimate?.reached?"At recorded goal":weeks===null?"Not enough reliable data":weeks===0?"Around now":weeks===1?"About 1 week":`About ${weeks} weeks`}</strong><small>{goalEstimate?(goalEstimate.reached?"Recorded "+date(goalEstimate.date):"Estimated date: "+date(goalEstimate.date)+" · not a deadline"):p.target===null?"Save a personal weight goal first.":estimateReason||"Your recorded trend does not support a reliable estimate yet."}</small>{energyNote&&<small>{energyNote}</small>}<small>Recalculated when daily logs or weigh-ins change.</small></div>
  </div><p className="energy-note">Updates from monthly check-ins and your saved goal. The energy total is a separate estimate, not a calorie-burning target.</p>
  </section>
 }
 
 type Period="7"|"30"|"month"|"since";
 const add=(date:string,days:number)=>new Date(Date.parse(date+"T12:00:00Z")+days*86400000).toISOString().slice(0,10);
-export function EnergyReport({days,today,forecast=false,defaultPeriod="month",lastWeighIn,showGoal=false,weightGoal,goalEstimate,estimateReason}:{days:Record<string,EnergyDay&{weight?:number|null}>;today:string;forecast?:boolean;defaultPeriod?:Period;lastWeighIn?:string;showGoal?:boolean;weightGoal?:number|null;goalEstimate?:GoalEstimate;estimateReason?:string}){
+export function EnergyReport({days,today,forecast=false,defaultPeriod="month",lastWeighIn,showGoal=false,weightGoal,goalEstimate,estimateReason,energyNote}:{days:Record<string,EnergyDay&{weight?:number|null}>;today:string;forecast?:boolean;defaultPeriod?:Period;lastWeighIn?:string;showGoal?:boolean;weightGoal?:number|null;goalEstimate?:GoalEstimate;estimateReason?:string;energyNote?:string}){
  const [period,setPeriod]=useState<Period>(defaultPeriod);
  const options:ReadonlyArray<readonly [Period,string]> = [["7","7 days"],["30","30 days"],["month","This month"],...(lastWeighIn?[["since","Since weigh-in"] as const]:[])];
  const start=period==="since"&&lastWeighIn?lastWeighIn:period==="month"||period==="since"?today.slice(0,7)+"-01":add(today,1-Number(period));
@@ -72,7 +72,7 @@ export function EnergyReport({days,today,forecast=false,defaultPeriod="month",la
  {ledger.length===0?<p className="energy-note">No calorie entries in this period.</p>:<div className="energy-ledger-scroll"><table className="energy-ledger-table"><thead><tr><th scope="col">Date</th><th scope="col">Daily net</th><th scope="col">Running net</th></tr></thead><tbody>{[...ledger].reverse().map(row=><tr key={row.date}><th scope="row">{new Date(row.date+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"})}<small>{row.complete?balanceLabel(row.balance):"Incomplete"}</small></th><td>{signed(row.balance)}</td><td>{row.complete?signed(row.running):"—"}</td></tr>)}</tbody></table></div>}
  <p className="energy-note">Negative = reported deficit; positive = surplus. Running net includes completed days only. It is not a remaining calorie target.</p>
  </div>
- {showGoal&&<GoalProgressCard days={days} today={today} goal={weightGoal} balance={data.balance} goalEstimate={goalEstimate} estimateReason={estimateReason}/>}
+ {showGoal&&<GoalProgressCard days={days} today={today} goal={weightGoal} balance={data.balance} goalEstimate={goalEstimate} estimateReason={estimateReason} energyNote={energyNote}/>}
  <p className="energy-note">{data.pairedDays===0?"Complete both calorie logs on the same date to start this report.":"Totals only include dates when both logs are complete, not estimates for missing days."}{forecast?" Your weight forecast below uses measured monthly weights and observed habit trends. Reported energy balance is context, not a calorie-to-weight conversion.":""}</p>
  </section>
 }

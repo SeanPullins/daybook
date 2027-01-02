@@ -1,7 +1,8 @@
 // Forecasts are descriptive extrapolations of observed monthly check-ins, not
 // calorie-deficit calculations or recommendations. Habit similarity weights
 // the historical intervals; it cannot establish causation.
-export type ForecastDay={weight?:number|null;minutes?:number|null;sleep?:number|null;steps?:number|null;checks?:Record<string,boolean>;tasks?:{done:boolean}[]};
+import {energyForDay,type EnergyDay} from "./energy-balance";
+export type ForecastDay=EnergyDay&{weight?:number|null;minutes?:number|null;sleep?:number|null;steps?:number|null;checks?:Record<string,boolean>;tasks?:{done:boolean}[]};
 type Point={date:string;weight:number};
 type Habits={logged:number;movement:number|null;sleep:number|null;steps:number|null;routine:number|null};
 const MS=86400000;
@@ -28,20 +29,35 @@ function similarity(a:Habits,b:Habits){
  if(!distances.length)return null;
  return 1/(1+3*(avg(distances)||0));
 }
+export function energyContext(days:Record<string,ForecastDay>,start:string,end:string){
+ const span=Math.max(0,daysBetween(start,end));
+ const rows=Object.entries(days).filter(([date])=>date>=start&&date<end).map(([,day])=>energyForDay(day)).filter(row=>row.complete);
+ const unusual=rows.some(row=>Math.abs(row.balance!)>1000||Math.abs(row.balance!)>0.3*Math.max(row.eaten!,row.burned!));
+ const usable=!unusual&&rows.length>=14&&rows.length>=Math.ceil(span*0.6);
+ return {pairedDays:rows.length,unusual,pattern:usable?rows.filter(row=>row.balance!<0).length/rows.length:null};
+}
 export function buildForecast(days:Record<string,ForecastDay>,today:string){
  const points:Point[]=Object.entries(days).filter(([k,d])=>/^\d{4}-\d{2}-01$/.test(k)&&k<=today&&typeof d.weight==="number"&&Number.isFinite(d.weight)&&d.weight>0).map(([date,d])=>({date,weight:d.weight!})).sort((a,b)=>a.date.localeCompare(b.date)).slice(-13);
  const latest=points.at(-1)||null;
  const recent=habitSummary(days,plusDays(today,-29),plusDays(today,1));
+ const recentEnergy=energyContext(days,plusDays(today,-29),plusDays(today,1));
  const intervals=points.slice(1).map((p,i)=>{
   const a=points[i],length=daysBetween(a.date,p.date);
-  return {rate:(p.weight-a.weight)/length,length,similarity:similarity(recent,habitSummary(days,a.date,p.date))};
+  return {rate:(p.weight-a.weight)/length,length,similarity:similarity(recent,habitSummary(days,a.date,p.date)),energyPattern:energyContext(days,a.date,p.date).pattern};
  }).filter(i=>i.length>=20);
- let rate:number|null=null,spread=0,habitAdjusted=false,reason="";
+ let rate:number|null=null,spread=0,habitAdjusted=false,energyAdjusted=false,reason="";
  if(points.length<3||!latest||daysBetween(points[0].date,latest.date)<55){reason="Add at least three first-of-month check-ins to estimate a trend."}
  else{
   const recentIntervals=intervals.slice(-6);
-  const weights=recentIntervals.map((i,index)=>{if(i.similarity!==null)habitAdjusted=true;return (0.5+0.5*(index+1)/recentIntervals.length)*(i.similarity??1)});
+  let weights=recentIntervals.map((i,index)=>{if(i.similarity!==null)habitAdjusted=true;return (0.5+0.5*(index+1)/recentIntervals.length)*(i.similarity??1)});
   rate=recentIntervals.reduce((sum,i,index)=>sum+i.rate*weights[index],0)/weights.reduce((sum,w)=>sum+w,0);
+  if(rate!==null&&Number.isFinite(rate)&&recentEnergy.pattern!==null&&recentIntervals.filter(i=>i.energyPattern!==null).length>=2){
+   const pattern=recentEnergy.pattern;
+   const candidateWeights=weights.map((weight,i)=>weight*(recentIntervals[i].energyPattern===null?1:1-0.15*Math.abs(pattern-recentIntervals[i].energyPattern!)));
+   const candidate=recentIntervals.reduce((sum,i,index)=>sum+i.rate*candidateWeights[index],0)/candidateWeights.reduce((sum,w)=>sum+w,0);
+   // Only retain a conservative adjustment; never accelerate the observed trend.
+   if(Number.isFinite(candidate)&&Math.sign(candidate)===Math.sign(rate)&&Math.abs(candidate)<Math.abs(rate)&&Math.abs(rate*7)<=latest.weight*0.01){rate=candidate;weights=candidateWeights;energyAdjusted=true;}
+  }
   spread=Math.sqrt(recentIntervals.reduce((sum,i,index)=>sum+weights[index]*(i.rate-rate!)**2,0)/weights.reduce((sum,w)=>sum+w,0));
   if(!Number.isFinite(rate)||Math.abs(rate*7)>latest.weight*0.01){rate=null;reason="The recorded trend changes too quickly to extrapolate reliably."}
   else if(daysBetween(latest.date,today)>92){rate=null;reason="Your last check-in is more than three months old. Add a recent weight to refresh the estimate."}
@@ -64,5 +80,6 @@ export function buildForecast(days:Record<string,ForecastDay>,today:string){
   if(daysBetween(today,date)<0||!estimate(date))return null;
   return {date,reached:false};
  }
- return {points,latest,recent,rate,habitAdjusted,reason,estimate,targetDate};
+ const energyNote=recentEnergy.unusual?"Energy logs contain unusually large reported differences; excluded from forecast adjustment.":points.length<3?"A measured weight trend is still needed.":recentEnergy.pattern===null?`${recentEnergy.pairedDays} completed energy-log days in the past 30 days; trend context is limited.`:energyAdjusted?"Completed energy logs informed a conservative trend estimate.":"Completed energy logs reviewed; the measured trend was not adjusted.";
+ return {points,latest,recent,rate,habitAdjusted,energyAdjusted,energyNote,reason,estimate,targetDate};
 }
